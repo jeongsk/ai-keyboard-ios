@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 키보드: 한/영 키를 잊어도 되는 iPhone 키보드</title>
+<meta name="description" content="dkssud를 치고 스페이스를 누르면 안녕으로 바뀌는 iPhone 키보드입니다. 소스가 공개되어 있으며 직접 빌드해 쓸 수 있습니다.">
+<link rel="canonical" href="https://jeongsk.github.io/ai-keyboard-ios/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jeongsk.github.io/ai-keyboard-ios/">
+<meta property="og:title" content="한/영 키를 잊어도 괜찮습니다">
+<meta property="og:description" content="dkssud를 치고 스페이스를 누르면 안녕으로 바뀌는 iPhone 키보드">
+<meta property="og:image" content="https://jeongsk.github.io/ai-keyboard-ios/images/icon.png">
+<meta name="theme-color" content="#F3F4F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1016" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top wrap">
+  <a class="brand" href="./"><img src="images/icon.png" width="36" height="36" alt="">AI 키보드</a>
+  <a href="https://github.com/jeongsk/ai-keyboard-ios">GitHub</a>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div class="intro">
+      <h1>한/영 키를 <span class="nb">잊어도</span> 괜찮습니다</h1>
+      <p>영문 자판인 줄 모르고 친 한국어를 스페이스 한 번에 한글로 바꾸는 iPhone 키보드입니다. 한글 자판에서 친 영어도 되돌려 줍니다.</p>
+      <p><a href="#build">직접 빌드하기</a></p>
+    </div>
+
+    <div class="demo" id="demo" role="group" aria-label="키보드 체험">
+      <div class="screen" id="screen" tabindex="0" role="group" aria-label="입력 칸. 누른 뒤 컴퓨터 키보드로도 칠 수 있습니다."><mark>안녕</mark> <span class="caret"></span></div>
+      <div class="board">
+        <p class="notice" id="notice" aria-live="polite">안녕 ← dkssud</p>
+        <div id="keys"></div>
+      </div>
+      <div class="examples" id="examples" hidden></div>
+      <p class="fine">이 데모는 예시 단어만 바꿉니다. 실제 앱은 단어 목록과 글자 통계로 판별합니다.</p>
+      <noscript><p class="fine">직접 쳐 보려면 JavaScript를 켜 주세요.</p></noscript>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="shots-title">
+    <h2 id="shots-title">손에 익은 모양 그대로</h2>
+    <p class="lead">키 위치와 크기를 iPhone 순정 키보드 화면에서 재서 맞췄습니다. 새로 익힐 것이 없습니다.</p>
+    <div class="shots" tabindex="0" role="group" aria-label="앱 화면 모음">
+      <figure><img src="images/light.png" width="603" height="1311" loading="lazy" alt="밝은 화면에 뜬 두벌식 자판"><figcaption>두벌식 자판</figcaption></figure>
+      <figure><img src="images/converted.png" width="603" height="1311" loading="lazy" alt="입력 칸에 한글이 있고 키보드 위에 한글 ← Gksrmf 라고 표시된 화면"><figcaption>바꾼 내용을 키보드 위에 표시</figcaption></figure>
+      <figure><img src="images/exceptions.png" width="603" height="1311" loading="lazy" alt="설정 앱에 자동 변환과 진동 스위치, 예외 단어 세 개가 보이는 화면"><figcaption>되돌린 단어를 모은 설정 앱</figcaption></figure>
+      <figure><img src="images/dark.png" width="603" height="1311" loading="lazy" alt="어두운 화면에 뜬 두벌식 자판"><figcaption>어두운 화면</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="wrap split" aria-labelledby="undo-title">
+    <h2 id="undo-title">잘못 바뀌면 지우기 한 번</h2>
+    <div>
+      <p>바뀐 직후 지우기를 누르면 친 그대로 돌아옵니다. 되돌린 단어는 기억해 두고 다시 바꾸지 않습니다.</p>
+      <p>웹 주소와 이메일, 숫자를 넣는 칸에서는 자동 변환이 꺼집니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" aria-labelledby="test-title">
+    <h2 id="test-title">얼마나 맞히나요</h2>
+    <div>
+      <table>
+        <caption>앞 단어 정보 없이 한 단어씩 판별한 결과</caption>
+        <tbody>
+          <tr><th scope="row">영문 자판에서 친 한국어를 한글로 변환</th><td>5,000개 중 <b>4,997개</b></td></tr>
+          <tr><th scope="row">영문 자판에서 친 영어를 잘못 변환</th><td>5,000개 중 <b>0개</b></td></tr>
+          <tr><th scope="row">한글 자판에서 친 영어를 복원 <small>(4글자 이상)</small></th><td>4,931개 중 <b>4,901개</b></td></tr>
+        </tbody>
+      </table>
+      <p>시험 단어는 판별에 쓰는 단어 목록과 출처가 같습니다. 실제로 쓸 때는 이보다 덜 맞을 수 있습니다.</p>
+      <p>짧은 약어에는 약합니다. 약어 48개 중 6개가 한글로 잘못 바뀝니다. 예를 들어 <code>dns</code>는 ‘운’, <code>sms</code>는 ‘는’이 됩니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" aria-labelledby="plan-title">
+    <h2 id="plan-title">AI 기능은 아직 없습니다</h2>
+    <div>
+      <p>지금 쓸 수 있는 것은 기본 자판과 한/영 자동 변환입니다. 나머지는 차례로 만들고 있습니다.</p>
+      <dl>
+        <div><dt>지금 가능</dt><dd>두벌식, 영문, 숫자, 기호 자판. 한/영 자동 변환과 되돌리기. 키 소리와 진동. 스페이스를 누른 채 커서 이동.</dd></div>
+        <div><dt>개발 중</dt><dd>단어 추천, 오타 교정, 사용자 사전</dd></div>
+        <div><dt>예정</dt><dd>AI로 글 다듬기, 말투 바꾸기, 번역. 그다음은 답장 제안, 받아쓰기, 자주 쓰는 문구, 클립보드.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap split" aria-labelledby="privacy-title">
+    <h2 id="privacy-title">친 글은 기기 밖으로 나가지 않습니다</h2>
+    <div>
+      <p>한/영 판별은 iPhone 안에서만 합니다. 현재 키보드에는 네트워크를 쓰는 코드가 없고, 입력한 글을 로그나 파일에 남기지 않습니다.</p>
+      <p>친 글 가운데 저장하는 것은 자동 변환을 되돌린 단어뿐이며, 앱에서 지울 수 있습니다. 외부 AI를 쓰는 기능이 추가되면 이 설명도 함께 고치겠습니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" id="build" aria-labelledby="build-title">
+    <h2 id="build-title">직접 빌드하기</h2>
+    <div>
+      <p>App Store에는 없습니다. iOS 27 이상 iPhone, iOS 27 SDK가 포함된 Xcode, <a href="https://github.com/yonaskolb/XcodeGen">XcodeGen</a>이 필요합니다.</p>
+      <pre tabindex="0"><code>git clone https://github.com/jeongsk/ai-keyboard-ios.git
+cd ai-keyboard-ios
+xcodegen generate
+open AIKeyboard.xcodeproj</code></pre>
+      <p>실기기에 설치하려면 개발 팀, 번들 ID, App Group을 본인 것으로 바꿔야 합니다. 바꿀 곳은 <a href="https://github.com/jeongsk/ai-keyboard-ios#빌드">README의 빌드 설명</a>에 적어 두었습니다.</p>
+      <p>설치한 뒤 <b>설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가</b>에서 ‘AI 키보드’를 고릅니다. 진동과 예외 단어 저장에는 ‘전체 접근 허용’이 필요합니다.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p><a href="https://github.com/jeongsk/ai-keyboard-ios">소스 코드</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/LICENSE">MIT 라이선스</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/Packages/LanguageDetector/THIRD_PARTY_NOTICES.md">가져다 쓴 코드와 데이터</a></p>
+  <p>단어 데이터는 MIT가 아니라 각 자료의 조건을 따릅니다. Apple과 관련이 없는 개인 프로젝트입니다.</p>
+</footer>
+<script src="demo.js"></script>
+</body>
+</html>
