@@ -5,9 +5,9 @@
 [소개 페이지에서 직접 쳐 보기](https://jeongsk.github.io/ai-keyboard-ios/)
 
 <p>
-  <img src="site/images/light.png" width="220" alt="밝은 화면의 두벌식 자판">
-  <img src="site/images/dark.png" width="220" alt="어두운 화면의 두벌식 자판">
-  <img src="site/images/converted.png" width="220" alt="Gksrmf가 한글로 바뀐 화면">
+  <img src="site/images/light.png" width="220" alt="두벌식 자판 위에 추천 단어 세 개가 보이는 화면">
+  <img src="site/images/dark.png" width="220" alt="어두운 화면의 자판과 추천 단어">
+  <img src="site/images/converted.png" width="220" alt="Gksrmf가 한글로 바뀌고 되돌리기 칸이 뜬 화면">
 </p>
 
 > 개발 중인 개인 프로젝트입니다. 이름과 달리 **AI 기능은 아직 없습니다.** App Store에 없으므로 직접 빌드해야 합니다.
@@ -16,16 +16,20 @@
 
 - 순정에 가까운 두벌식, 영문, 숫자, 기호 자판(밝은 화면, 어두운 화면)
 - 스페이스나 문장부호를 칠 때 한/영 자동 변환: `dkssud` → `안녕`, `ㅗ디ㅣㅐ` → `hello`
-- 바뀐 직후 지우기를 누르면 친 그대로 되돌리고, 그 단어는 다시 바꾸지 않음
-- 키 확대 표시, 키 소리와 진동, 길게 눌러 지우기, 스페이스를 누른 채 커서 이동
+- 자판 위 추천 단어 3칸. 치는 단어를 완성하고, 단어 사이에서는 다음 단어를 추천
+- 오타 자동 교정. 바꾸기 전에 바뀔 글을 추천 줄에 보여 주고, 친 그대로를 누르면 그대로 둠
+- 바뀐 직후 지우기를 누르면 친 그대로 되돌리고(한/영 변환과 교정 모두), 그 단어는 다시 바꾸지 않음
+- 사용자 사전: 내 단어는 고치지 않고, 줄임말은 풀어 씀. iOS의 텍스트 대치와 연락처 이름도 참고
+- 지우기 키를 왼쪽으로 밀었다 떼면 커서 앞 한 줄을 지우고, ‘되돌리기’로 복구
+- 지우기 키를 길게 누르면 글자를 지우다가 단어째 지움
+- 키 확대 표시, 키 소리와 진동, 스페이스를 누른 채 커서 이동
 
 ## 예정
 
 | 단계 | 내용 |
 |---|---|
-| 2 (개발 중) | 단어 추천, 오타 교정, 사용자 사전 |
-| 3 | AI로 다듬기, 말투 바꾸기, 번역(Apple Intelligence, OpenRouter) |
-| 4 | 답장 제안, 받아쓰기, 자주 쓰는 문구, 클립보드 |
+| 3 (개발 중) | AI로 다듬기, 말투 바꾸기, 번역(Apple Intelligence, OpenRouter) |
+| 4 (예정) | 답장 제안, 받아쓰기, 자주 쓰는 문구, 클립보드 |
 
 자세한 결정과 실기기 측정 결과는 [docs/spec.md](docs/spec.md)에 있습니다.
 
@@ -40,6 +44,22 @@
 | 한글 자판에서 친 영어 단어(4글자 이상)를 복원 | 4,901 / 4,931 |
 
 시험 단어는 판별에 쓰는 단어 목록과 출처가 같아서, 실제로 쓸 때의 정확도는 이보다 낮을 수 있습니다. 짧은 약어에는 약합니다. 약어 48개 중 6개(`dns` `tls` `sms` `cmd` `dir` `fn`)는 한글로 잘못 바뀝니다.
+
+## 추천·교정 시험 결과
+
+[Tatoeba](https://tatoeba.org) 문장을 나눠 표를 만들 때 쓰지 않은 문장으로 쟀습니다. `Packages/Suggester/tools`에서 다시 잴 수 있습니다.
+
+| 시험 | 한국어 | 영어 |
+|---|---|---|
+| 바른 낱말을 자동 교정 | 4 / 7,294 | 0 / 46,515 |
+| 만든 오타를 바르게 자동 교정 | 48.6% | 37.2% |
+| 만든 오타를 틀리게 자동 교정 | 0.4% | 1.3% |
+| 만든 오타에서 정답이 후보 3개 안 | 72.0% | 67.9% |
+| 낱말을 절반 쳤을 때 정답이 후보 3개 안 | 42.2% | 64.7% |
+
+- 한국어 4건 중 3건은 원문의 오타를 바로 고친 것이고, 1건(`국사를` → `국가를`)이 잘못 고친 것입니다. 이 문장들에서 발견한 문제 하나를 규칙으로 고친 뒤 다시 잰 값입니다.
+- 오타는 이웃 키, 빠진 키, 두 번 눌린 키, 순서 바뀜 등을 프로그램으로 만든 것이라 실제 오타와 다를 수 있습니다.
+- 오타의 절반 넘게는 자동으로 고치지 못합니다. 두 키 이하는 고치지 않고, `기다릴께`처럼 규칙이 놓치는 것도 있습니다.
 
 ## 빌드
 
@@ -57,7 +77,7 @@ open AIKeyboard.xcodeproj
 - `project.yml`의 `DEVELOPMENT_TEAM`과 `com.anpigon.aikeyboard`로 시작하는 번들 ID
 - `project.yml`과 `App/SharedSettings.swift`의 App Group `group.com.anpigon.aikeyboard`
 
-설치한 뒤 **설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가**에서 ‘AI 키보드’를 고릅니다. 진동과 예외 단어 저장에는 ‘전체 접근 허용’이 필요합니다. 입력할 때 지구본 키를 길게 눌러 전환합니다.
+설치한 뒤 **설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가**에서 ‘AI 키보드’를 고릅니다. 진동과, 키보드가 예외 단어와 자주 쓰는 단어를 저장하는 데에는 ‘전체 접근 허용’이 필요합니다. 입력할 때 지구본 키를 길게 눌러 전환합니다.
 
 ## 구조
 
@@ -67,6 +87,7 @@ open AIKeyboard.xcodeproj
 | `Keyboard` | 키보드 확장 |
 | `Packages/KeyboardCore` | 한글 조합과 입력 상태 |
 | `Packages/LanguageDetector` | 한/영 판별 |
+| `Packages/Suggester` | 단어 추천과 오타 교정 |
 | `UITests` | 화면 시험 |
 | `probe` | 키보드 확장에서 무엇이 되는지 재는 시험용 앱 |
 | `site` | 소개 페이지 |
@@ -76,16 +97,35 @@ open AIKeyboard.xcodeproj
 ```sh
 (cd Packages/KeyboardCore && swift test)
 (cd Packages/LanguageDetector && swift test)
+(cd Packages/Suggester && swift test)
 ```
 
 ## 개인정보
 
-한/영 판별은 기기 안에서만 합니다. 키보드에는 네트워크를 쓰는 코드가 없고, 입력한 글을 로그나 파일에 남기지 않습니다. 친 글 가운데 저장하는 것은 자동 변환을 되돌린 예외 단어뿐이며 앱에서 지울 수 있습니다. 3단계의 외부 AI 기능이 들어가면 이 내용도 바뀝니다.
+판별, 추천, 교정은 모두 기기 안에서 합니다. 앱과 키보드에는 네트워크를 쓰는 코드가 없고, 친 문장을 로그나 파일에 남기지 않습니다. 다만 다음은 기기 안(App Group)에 저장합니다.
+
+| 저장하는 것 | 언제 | 지우는 법 |
+|---|---|---|
+| 자주 쓰는 단어와 친 횟수(2~30글자의 글자만으로 된 단어, 최대 5,000개) | **기본 켜짐** | 앱의 사용자 사전에서 끄거나, 하나씩 또는 모두 지움 |
+| 사용자 사전의 단어와 줄임말 | 직접 넣었을 때 | 앱의 사용자 사전 |
+| 자동 변환·교정을 되돌린 예외 단어 | 되돌렸을 때 | 앱의 예외 단어 |
+
+자주 쓰는 단어 기억하기를 끄면 더 저장하지 않습니다. 이미 저장한 것은 지우기 전까지 파일에 남고, 추천에는 쓰지 않습니다.
+
+iOS의 텍스트 대치와 연락처 이름도 받아 와서(`requestSupplementaryLexicon`) 추천과 교정에 씁니다. 메모리에만 두고 목록을 저장하지 않습니다. 다만 직접 친 단어는 연락처 이름과 같아도 자주 쓰는 단어에 셀 수 있습니다.
+
+다음 칸에서는 자주 쓰는 단어와 예외 단어를 저장하지 않습니다.
+
+- 웹 주소, 이메일, 숫자, 전화번호 자판을 쓰는 칸
+- 비밀번호처럼 가려지는 칸, 자동 교정을 끈 칸
+- 앱이 칸 종류를 비밀번호, 인증번호, 아이디, 이메일, 전화번호, 카드 정보로 알려 준 칸
+
+**앱이 칸 종류를 알려 주지 않으면 구별하지 못합니다.** 그런 칸에 친 단어는 저장될 수 있습니다. 3단계의 외부 AI 기능이 들어가면 이 내용도 바뀝니다.
 
 ## 라이선스
 
-직접 작성한 코드는 [MIT](LICENSE)입니다. 한/영 판별 코드는 [Araso](https://github.com/nyttastudio/araso)(MIT)에서 옮겨 줄인 것입니다.
+직접 작성한 코드는 [MIT](LICENSE)입니다. 한/영 판별 코드와 두벌식 조합 일부는 [Araso](https://github.com/nyttastudio/araso)(MIT)에서 옮겨 줄인 것입니다.
 
-`Packages/LanguageDetector`의 단어 데이터와 시험 자료는 MIT가 아닙니다. SCOWL, FrequencyWords(CC BY-SA 4.0), Tatoeba(CC BY 2.0 FR) 등 각 자료의 조건을 따릅니다. [THIRD_PARTY_NOTICES.md](Packages/LanguageDetector/THIRD_PARTY_NOTICES.md)를 확인해 주세요.
+`Packages/LanguageDetector`와 `Packages/Suggester`의 단어 데이터와 시험 자료는 MIT가 아닙니다. SCOWL, FrequencyWords(CC BY-SA 4.0), Tatoeba(CC BY 2.0 FR) 등 각 자료의 조건을 따릅니다. [한/영 판별](Packages/LanguageDetector/THIRD_PARTY_NOTICES.md)과 [추천·교정](Packages/Suggester/THIRD_PARTY_NOTICES.md)의 출처 문서를 확인해 주세요.
 
 Apple과 관련이 없는 프로젝트입니다.
