@@ -1,0 +1,17 @@
+import Suggester
+
+/// Suggester의 `InputLayout`이 KeyboardCore의 것과 이름이 같아 여기서만 import한다.
+final class SuggestionEngine: Sendable {
+    private let suggester: Suggester
+
+    init() throws { suggester = try Suggester() }
+
+    func suggest(text: String, keys: String, korean: Bool, previousWord: String?,
+                 words: [String], shortcuts: [String: String], learned: [String: Int])
+        -> (autoReplacement: String?, candidates: [String]) {
+        let result = suggester.suggestions(text: text, keys: keys, layout: korean ? .korean : .english,
+                                           previousWord: previousWord,
+                                           user: UserWords(words: words, shortcuts: shortcuts, learned: learned))
+        return (result.autoReplacement, result.candidates)
+    }
+}

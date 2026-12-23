@@ -29,6 +29,64 @@ public final class InputSession {
     /// 방금 바꾼 것. 지우기나 알림 줄로 되돌릴 수 있는 동안만 값이 있다.
     public private(set) var lastConversion: Conversion?
 
+    /// 치고 있는 단어(추천 계산에 넘긴다). `text`가 비면 단어 사이다.
+    public struct Word: Equatable, Sendable {
+        public let text: String
+        public let keys: String
+        public let layout: InputLayout
+        public let previous: String?
+        /// 첫 글자만 자동 대문자가 된 영어 단어.
+        public let autoCapitalized: Bool
+
+        /// 추천기에 넘길 글. 대문자로 시작하면 고유명사로 보므로 자동 대문자는 내려서 넘긴다.
+        public var query: String { autoCapitalized ? text.lowercased() : text }
+
+        /// 추천기의 결과에 자동 대문자를 다시 입힌다.
+        public func restore(_ result: String) -> String {
+            autoCapitalized ? result.prefix(1).uppercased() + result.dropFirst() : result
+        }
+    }
+
+    /// 줄임말 → 풀어 쓴 글.
+    public var shortcuts: [String: String] = [:]
+    /// 직접 넣은 단어. 한글 단어는 영문 자판에서 같은 자리를 치면 바꾼다.
+    public var userWords: [String] = [] {
+        didSet {
+            userWordKeys = [:]
+            for word in userWords {
+                if let keys = Dubeolsik.keys(for: word), keys != word { userWordKeys[keys] = word }
+            }
+        }
+    }
+    private var userWordKeys: [String: String] = [:]
+    public var shortcutsEnabled = true
+    public var correctionEnabled = true
+    public var suggestionsEnabled = true
+    /// 단어가 끝날 때마다. 학습할지는 받는 쪽이 정한다.
+    public var onWord: ((String) -> Void)?
+    /// 끝난 단어를 되돌렸을 때.
+    public var onRetractWord: ((String) -> Void)?
+    /// 가장 최근에 계산한 교정. 지금 단어와 정확히 같을 때만 쓴다.
+    private var correction: (word: Word, replacement: String)?
+    /// 후보를 눌러 넣은 띄어쓰기가 바로 앞에 있다.
+    private var autoSpace = false
+
+    /// 줄 지우기로 지운 글. 다음 키를 치기 전까지만 메모리에 둔다.
+    public private(set) var deletedLine: String?
+    /// 되돌리기를 무를 때 예외에서 뺀 단어.
+    public var onExceptionRemoved: ((String) -> Void)?
+    /// 지우기 키를 누르기 직전 상태. 밀기로 바뀌면 그 한 번의 지우기를 무른다.
+    private var press: PressState?
+    private struct PressState {
+        let expected: String
+        let units: [(keys: String, text: String)]
+        let syllable: Syllable
+        let tainted: Bool
+        let previous: InputLayout?
+        let conversion: Conversion?
+        let exceptions: Set<String>
+    }
+
     public struct Conversion: Equatable, Sendable {
         public let original: String
         public let converted: String
@@ -53,7 +111,7 @@ public final class InputSession {
 
     /// 키를 친 뒤 이 시간 안에 온 옛 문맥은 늦게 반영된 값으로 본다.
     private static let staleWindow = 0.3
-    private static let recentLimit = 16
+    private static let recentLimit = 80
     private static let expectedLimit = 300
 
     private enum Context { case current, stale, unknown, external }
@@ -101,7 +159,14 @@ public final class InputSession {
 
     /// 숫자와 기호. 단어 경계 글자면 변환을 묻는다.
     public func type(symbol text: String) {
-        if Self.boundaries.contains(text) { return boundary(text) }
+        if Self.boundaries.contains(text) {
+            // 후보 뒤의 문장부호는 띄어쓰기 없이 붙인다.
+            if autoSpace, [".", ",", "?", "!"].contains(text) {
+                sync()
+                if autoSpace, expected.hasSuffix(" ") { delete() }
+            }
+            return boundary(text)
+        }
         prepareForKey()
         commit()
         tainted = true
@@ -112,6 +177,15 @@ public final class InputSession {
     public func space() {
         // 스페이스 두 번이면 마침표
         sync()
+        deletedLine = nil
+        press = nil
+        // 후보를 누른 뒤의 첫 스페이스는 이미 넣었다.
+        if autoSpace, wordText.isEmpty {
+            autoSpace = false
+            lastWasSpace = true
+            keyDone()
+            return
+        }
         if lastWasSpace, wordText.isEmpty, expected.hasSuffix(" "),
            let last = expected.dropLast().last, last.isLetter || last.isNumber || ")\"'”’".contains(last) {
             lastConversion = nil
@@ -128,7 +202,10 @@ public final class InputSession {
     public func newline() { boundary("\n") }
 
     public func backspace() {
+        deletedLine = nil
+        press = nil
         lastWasSpace = false
+        autoSpace = false
         if undo() { return }
         sync()
         if !syllable.isEmpty {
@@ -155,11 +232,189 @@ public final class InputSession {
         insert(done.trailing)
         exceptions.insert(done.original)
         onException?(done.original)
+        onRetractWord?(done.converted)
+        onWord?(done.original)
         previous = layout
         lastWasSpace = false
         clearWord()
         keyDone()
         return true
+    }
+
+    // MARK: - 추천
+
+    /// 추천을 계산할 단어. 커서가 단어 중간이거나 추천할 수 없는 곳이면 nil.
+    public var suggestionWord: Word? {
+        let text = wordText
+        guard suggestionsEnabled || correctionEnabled, !tainted, !isInsideWord else { return nil }
+        if text.isEmpty, let last = expected.last, !last.isWhitespace { return nil }
+        let first = units.first
+        let automatic = layout == .english && first.map { $0.keys != $0.text && $0.keys == $0.text.lowercased() } ?? false
+        return Word(text: text, keys: wordKeys, layout: layout, previous: previousWord, autoCapitalized: automatic)
+    }
+
+    /// 배경에서 계산한 교정을 받는다.
+    public func setCorrection(_ replacement: String?, for word: Word) {
+        correction = replacement.map { (word, $0) }
+    }
+
+    /// 지금 스페이스를 치면 단어가 바뀔 글.
+    public var pendingReplacement: String? { replacement()?.text }
+
+    /// 치고 있는 단어(화면에 보이는 그대로).
+    public var currentWord: String { wordText }
+
+    /// 친 그대로 확정하고 이번에는 바꾸지 않는다.
+    public func keepTyped() {
+        guard !wordText.isEmpty else { return }
+        boundary(" ", replacing: false)
+        autoSpace = true
+    }
+
+    /// 후보를 눌렀다. 치던 단어를 바꾸고(없으면 넣고) 띄어쓴다.
+    public func accept(_ candidate: String) {
+        let state = sync()
+        deletedLine = nil
+        press = nil
+        let word = wordText
+        if word.isEmpty {
+            if let last = expected.last, !last.isWhitespace { return }
+        } else {
+            guard canRewrite(word, state) else { return }
+            for _ in word { delete() }
+        }
+        insert(candidate)
+        insert(" ")
+        lastConversion = nil
+        lastWasSpace = false
+        previous = layout
+        clearWord()
+        autoSpace = true
+        onWord?(candidate)
+        keyDone()
+    }
+
+    // MARK: - 지우기 키를 누른 채 밀기
+
+    /// 지우기 키를 누른 순간의 지우기. 문맥이 있고 선택된 글이 없으면 무를 수 있게 기억한다.
+    public func pressDelete(hasSelection: Bool = false) {
+        sync()
+        let readable = !(client.contextBefore ?? "").isEmpty
+        let snapshot = PressState(expected: expected, units: units, syllable: syllable, tainted: tainted,
+                                  previous: previous, conversion: lastConversion, exceptions: exceptions)
+        backspace()
+        press = readable && !hasSelection ? snapshot : nil
+    }
+
+    /// 누를 때의 지우기를 무를 수 있는지. 아니면 밀기를 하지 않는다.
+    public var canSwipeDelete: Bool { press != nil }
+
+    public func revertPressDelete() {
+        guard let old = press else { return }
+        press = nil
+        var shared = 0
+        for (mine, theirs) in zip(expected, old.expected) {
+            if mine != theirs { break }
+            shared += 1
+        }
+        for _ in 0..<(expected.count - shared) { delete() }
+        if old.expected.count > shared { insert(String(old.expected.dropFirst(shared))) }
+        units = old.units
+        syllable = old.syllable
+        tainted = old.tainted
+        previous = old.previous
+        lastConversion = old.conversion
+        // 그 지우기가 변환 되돌리기였다면 예외와 학습도 돌려놓는다.
+        if let done = old.conversion, exceptions != old.exceptions {
+            exceptions = old.exceptions
+            onExceptionRemoved?(done.original)
+            onRetractWord?(done.original)
+            onWord?(done.converted)
+        }
+        keyDone()
+    }
+
+    /// 커서 앞에서 바로 앞 줄바꿈까지 지운다(줄바꿈은 남긴다). 줄 맨 앞이면 그 줄바꿈 하나만.
+    /// 문맥이 없으면 하지 않고, 잘려 오면 읽힌 만큼만 지운다.
+    public func deleteLine() {
+        press = nil
+        let state = sync()
+        guard let actual = client.contextBefore, !actual.isEmpty else { return }
+        let source: String
+        switch state {
+        case .current, .external: source = actual
+        case .stale: source = expected
+        case .unknown: return
+        }
+        let line = source.reversed().prefix { !$0.isNewline }.count
+        let count = max(line, 1)
+        let removed = String(source.suffix(count))
+        for _ in 0..<count { delete() }
+        clearWord()
+        lastConversion = nil
+        lastWasSpace = false
+        autoSpace = false
+        deletedLine = removed
+        keyDone()
+    }
+
+    public func restoreDeletedLine() {
+        sync()
+        guard let removed = deletedLine else { return }
+        deletedLine = nil
+        insert(removed)
+        clearWord()
+        // 줄 중간처럼 다룬다.
+        tainted = false
+        keyDone()
+    }
+
+    /// 지우기를 오래 눌렀을 때: 뒤 공백과 앞 단어를 함께 지운다. 문맥이 없으면 한 글자만.
+    public func deleteWord() {
+        let state = sync()
+        lastConversion = nil
+        lastWasSpace = false
+        autoSpace = false
+        let spaces = expected.reversed().prefix { $0.isWhitespace }.count
+        let letters = expected.dropLast(spaces).reversed().prefix { !$0.isWhitespace }.count
+        let count = max(spaces + letters, 1)
+        if count > 1, canRewrite(String(expected.suffix(count)), state) {
+            for _ in 0..<count { delete() }
+        } else {
+            delete()
+        }
+        clearWord()
+        keyDone()
+    }
+
+    private var isInsideWord: Bool {
+        guard let next = client.contextAfter?.first else { return false }
+        return next.isLetter || next.isNumber
+    }
+
+    private var previousWord: String? {
+        let head = expected.dropLast(wordText.count)
+        guard head.last?.isWhitespace == true else { return nil }
+        let trimmed = head.reversed().drop { $0 == " " }
+        guard let last = trimmed.first, !".?!\n".contains(last) else { return nil }
+        let word = trimmed.prefix { !$0.isWhitespace }.reversed().filter { $0.isLetter || $0 == "'" }
+        return word.isEmpty ? nil : String(word)
+    }
+
+    /// 스페이스를 치면 무엇으로 바뀌는가. 줄임말 > 사용자 단어 > 한/영 변환 > 교정.
+    private func replacement() -> (text: String, converted: Bool)? {
+        let word = wordText
+        guard !word.isEmpty, !tainted, !isInsideWord, !isException(word) else { return nil }
+        if shortcutsEnabled, let long = shortcuts[word], long != word { return (long, false) }
+        if conversionEnabled {
+            if layout == .english, let korean = userWordKeys[wordKeys] { return (korean, true) }
+            if let converted = converter?(wordKeys, layout, previous), converted != word { return (converted, true) }
+        }
+        if correctionEnabled, let correction, correction.word.text == word, correction.word.layout == layout,
+           correction.replacement != word {
+            return (correction.replacement, false)
+        }
+        return nil
     }
 
     // MARK: - 바깥 변화
@@ -185,6 +440,10 @@ public final class InputSession {
         previous = nil
         lastConversion = nil
         lastWasSpace = false
+        autoSpace = false
+        correction = nil
+        deletedLine = nil
+        press = nil
     }
 
     /// 글 칸의 문맥을 예상과 견준다. 외부 변경이면 기억을 버리고 글 칸에 맞춘다.
@@ -193,6 +452,8 @@ public final class InputSession {
         let actual = client.contextBefore ?? ""
         if actual.isEmpty {
             if expected.isEmpty { return .current }
+            // 줄을 지운 직후의 빈 문맥은 우리가 한 일이다.
+            if deletedLine != nil { return .unknown }
             // 문맥을 주던 칸이 키 입력 뒤 한참 지나 비어 있으면 보내기 등으로 비워진 것이다.
             guard fieldReportsText, now() - lastKeyTime > Self.staleWindow else { return .unknown }
             forget()
@@ -264,6 +525,9 @@ public final class InputSession {
         sync()
         lastConversion = nil
         lastWasSpace = false
+        autoSpace = false
+        deletedLine = nil
+        press = nil
     }
 
     private func startWord() {
@@ -291,28 +555,31 @@ public final class InputSession {
         tainted = false
     }
 
-    private func boundary(_ text: String) {
+    private func boundary(_ text: String, replacing: Bool = true) {
         lastConversion = nil
         lastWasSpace = false
         let state = sync()
+        deletedLine = nil
+        press = nil
+        autoSpace = false
         let word = wordText
-        let keys = wordKeys
-        var result: String?
-        if conversionEnabled, !tainted, !word.isEmpty, !isException(word) {
-            result = converter?(keys, layout, previous)
-        }
-        if let result, result != word, canRewrite(word, state) {
+        let learnable = !word.isEmpty && !tainted
+        var final = word
+        if replacing, let result = replacement(), canRewrite(word, state) {
             for _ in word { delete() }
             // 줄바꿈이 전송인 앱을 위해 단어와 경계 글자는 따로 넣는다.
-            insert(result)
+            insert(result.text)
             insert(text)
-            lastConversion = Conversion(original: word, converted: result, trailing: text)
-            previous = layout == .korean ? .english : .korean
+            lastConversion = Conversion(original: word, converted: result.text, trailing: text)
+            previous = result.converted == (layout == .korean) ? .english : .korean
+            final = result.text
         } else {
             insert(text)
             if !word.isEmpty { previous = layout }
         }
         clearWord()
+        correction = nil
+        if learnable { onWord?(final) }
         keyDone()
     }
 

@@ -75,7 +75,7 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(app.keys["g"].label, "G")
         type("gksrmf ")
         XCTAssertEqual(value, "한글 ")
-        XCTAssertEqual(app.buttons["notice"].label, "한글 ← Gksrmf")
+        XCTAssertEqual(app.buttons["candidate-0"].label, "↩ Gksrmf")
         screenshot("notice")
         tap("delete")
         XCTAssertEqual(value, "Gksrmf ")
@@ -100,7 +100,7 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(value, "ㅗ디ㅣㅐ")
         tap("space")
         XCTAssertEqual(value, "hello ")
-        app.buttons["notice"].tap()
+        app.buttons["candidate-0"].tap()
         XCTAssertEqual(value, "ㅗ디ㅣㅐ ")
     }
 

@@ -4,7 +4,8 @@ import UIKit
 import LanguageDetector
 #endif
 
-// 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다(예외 단어 목록 제외).
+// 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다.
+// 예외는 둘: 되돌린 단어(예외 목록), 사용자가 켠 경우의 자주 쓰는 단어와 횟수.
 final class KeyboardViewController: UIInputViewController {
     private let keyboard = KeyboardView()
     private lazy var session = InputSession(client: ProxyClient(controller: self))
@@ -16,6 +17,23 @@ final class KeyboardViewController: UIInputViewController {
     private var loadingDetector = false
     /// 자동 대문자를 마지막으로 맞춘 글. 같은 글이면 사용자가 누른 shift를 덮어쓰지 않는다.
     private var capitalizedFor: String?
+
+    private var engine: SuggestionEngine?
+    /// 계산 중이거나 마지막으로 계산한 단어와 그 결과.
+    private var requested: InputSession.Word?
+    private var candidates: [String] = []
+    private var suggestionTask: Task<Void, Never>?
+    private var userDictionary = UserDictionary()
+    private var learned: [String: Int] = [:]
+    /// 텍스트 대치와 연락처 이름. 메모리에만 둔다.
+    private var lexiconWords: [String] = []
+    private var lexiconShortcuts: [String: String] = [:]
+    /// 방금 바꾼 것을 되돌리는 칸을 보여 주는 동안.
+    private var showsUndo = false
+    private var lineArmed = false
+    private var undoTimer: Timer?
+    /// 파일 읽기·쓰기는 키 입력 밖에서 차례대로 한다.
+    private let storeQueue = DispatchQueue(label: "user-store", qos: .utility)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -41,14 +59,36 @@ final class KeyboardViewController: UIInputViewController {
             session.reset()
             update()
         }
-        keyboard.onNotice = { [unowned self] in
-            session.undo()
-            update()
+        keyboard.onBar = { [unowned self] in tapBar($0) }
+        keyboard.canSwipeDelete = { [unowned self] in session.canSwipeDelete }
+        keyboard.onLineArm = { [unowned self] armed in
+            lineArmed = armed
+            if armed, haptics { impact.impactOccurred() }
+            showBar()
         }
         keyboard.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboard.state.korean = UserDefaults.standard.object(forKey: "korean") as? Bool ?? true
         session.layout = keyboard.state.korean ? .korean : .english
-        session.onException = { word in
+        session.onWord = { [unowned self] in learn($0) }
+        session.onRetractWord = { [unowned self] word in
+            guard allowsLearning else { return }
+            let store = SharedSettings.userStore
+            storeQueue.async { store.retract(word) }
+        }
+        // 응답은 배경 큐에서 오므로 주 액터에 묶이지 않게 한다.
+        requestSupplementaryLexicon { @Sendable [weak self] lexicon in
+            let entries = lexicon.entries.map { (input: $0.userInput, text: $0.documentText) }
+            Task { @MainActor in
+                guard let self else { return }
+                self.lexiconWords = entries.filter { $0.input == $0.text }.map(\.text)
+                self.lexiconShortcuts = Dictionary(entries.filter { $0.input != $0.text }.map { ($0.input, $0.text) },
+                                                   uniquingKeysWith: { first, _ in first })
+                self.applyUserWords()
+            }
+        }
+        session.onExceptionRemoved = { word in SharedSettings.exceptions.removeAll { $0 == word } }
+        session.onException = { [unowned self] word in
+            guard !isSensitiveField else { return }
             if !SharedSettings.exceptions.contains(word) { SharedSettings.exceptions.append(word) }
         }
     }
@@ -59,6 +99,10 @@ final class KeyboardViewController: UIInputViewController {
         haptics = hasFullAccess && SharedSettings.haptics
         fieldType = nil
         session.reset()
+        // 앱에서 고친 사전은 다음에 뜰 때 반영한다.
+        userDictionary = SharedSettings.userStore.dictionary
+        learned = SharedSettings.learning ? SharedSettings.userStore.learned : [:]
+        applyUserWords()
         configure()
     }
 
@@ -67,6 +111,7 @@ final class KeyboardViewController: UIInputViewController {
         // 화면 가장자리 키의 터치가 시스템 제스처 때문에 늦어지지 않게 한다.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         loadDetector()
+        loadSuggester()
     }
 
     override func viewWillLayoutSubviews() {
@@ -90,9 +135,10 @@ final class KeyboardViewController: UIInputViewController {
         let proxy = textDocumentProxy
         let type = proxy.keyboardType ?? .default
         var state = keyboard.state
-        if type != fieldType || proxy.documentIdentifier != documentID {
+        let identifier = fieldIdentifier
+        if type != fieldType || identifier != documentID {
             fieldType = type
-            documentID = proxy.documentIdentifier
+            documentID = identifier
             session.reset()
             shift.reset()
             capitalizedFor = nil
@@ -110,15 +156,32 @@ final class KeyboardViewController: UIInputViewController {
                 session.layout = state.korean ? .korean : .english
             }
         }
-        let plain: Bool = switch type {
-        case .URL, .emailAddress, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation: true
-        default: false
-        }
-        session.conversionEnabled = SharedSettings.autoConvert && !plain
+        let plain = isPlainField
+        // 주소·이메일·숫자 칸은 추천, 교정, 학습을 모두 끈다.
+        let correctable = !plain && proxy.autocorrectionType != .no
+        session.conversionEnabled = SharedSettings.autoConvert && correctable
+        session.correctionEnabled = SharedSettings.autoCorrect && correctable
+        session.suggestionsEnabled = SharedSettings.suggestions && !plain
+        session.shortcutsEnabled = !plain
         state.returnType = proxy.returnKeyType ?? .default
         keyboard.overrideUserInterfaceStyle = proxy.keyboardAppearance == .dark ? .dark : .unspecified
         keyboard.state = state
         update()
+    }
+
+    /// `documentIdentifier`는 칸이 사라지는 순간 nil이 와서, 그대로 읽으면 UUID 변환에서 죽는다.
+    private var fieldIdentifier: UUID? {
+        let proxy = textDocumentProxy as AnyObject
+        let getter = NSSelectorFromString("documentIdentifier")
+        guard proxy.responds(to: getter) else { return nil }
+        return proxy.perform(getter)?.takeUnretainedValue() as? UUID
+    }
+
+    private var isPlainField: Bool {
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .URL, .emailAddress, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation: true
+        default: false
+        }
     }
 
     private var capitalization: Capitalization {
@@ -133,6 +196,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handle(_ action: KeyAction) {
+        #if DEBUG
+        // 시험용 계측: 키 한 번에 주 스레드를 쓴 가장 긴 시간(숫자만 남긴다).
+        let began = CACurrentMediaTime()
+        defer {
+            let spent = (CACurrentMediaTime() - began) * 1000
+            if spent > UserDefaults.standard.double(forKey: "slowestKeyMs") {
+                UserDefaults.standard.set(spent, forKey: "slowestKeyMs")
+            }
+        }
+        #endif
         var state = keyboard.state
         var converts = false
         switch action {
@@ -155,6 +228,15 @@ final class KeyboardViewController: UIInputViewController {
             state.plane = .letters
         case .backspace:
             session.backspace()
+        case .deleteWord:
+            session.deleteWord()
+        case .deletePress:
+            session.pressDelete(hasSelection: textDocumentProxy.selectedText?.isEmpty == false)
+        case .cancelDelete:
+            session.revertPressDelete()
+        case .deleteLine:
+            session.revertPressDelete()
+            session.deleteLine()
         case .shift:
             shift.press(at: CACurrentMediaTime())
             if state.korean { shift.unlock() }
@@ -176,9 +258,7 @@ final class KeyboardViewController: UIInputViewController {
         case .globe: break
         }
         keyboard.state = state
-        if converts, let done = session.lastConversion {
-            keyboard.showNotice("\(done.converted) ← \(done.original)")
-        }
+        if converts, session.lastConversion != nil { offerUndo() }
         update(applyingCapitalization: action != .shift)
     }
 
@@ -199,7 +279,148 @@ final class KeyboardViewController: UIInputViewController {
         state.shifted = shift.isUppercase
         state.capsLocked = shift.mode == .locked
         keyboard.state = state
-        if session.lastConversion == nil { keyboard.showNotice(nil) }
+        refreshSuggestions()
+    }
+
+    // MARK: - 추천 줄
+
+    private func offerUndo() {
+        showsUndo = true
+        undoTimer?.invalidate()
+        undoTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.showsUndo = false
+                self?.showBar()
+            }
+        }
+    }
+
+    /// 단어가 달라졌으면 배경에서 다시 계산한다. 늦게 온 옛 결과는 버린다.
+    private func refreshSuggestions() {
+        let word = session.suggestionWord
+        if word != requested {
+            requested = word
+            suggestionTask?.cancel()
+            if word?.text.isEmpty != false { candidates = [] }
+            if let word, let engine {
+                // 문장 첫머리의 다음 단어 추천은 대문자로 보여 준다.
+                let capitalizeNext = word.text.isEmpty && shift.isAutomatic
+                let words = userDictionary.words + lexiconWords
+                let shortcuts = session.shortcuts
+                let learned = SharedSettings.learning ? self.learned : [:]
+                suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
+                    if Task.isCancelled { return }
+                    let result = engine.suggest(text: word.query, keys: word.keys, korean: word.layout == .korean,
+                                                previousWord: word.previous,
+                                                words: words, shortcuts: shortcuts, learned: learned)
+                    let restore = { (text: String) in
+                        capitalizeNext ? text.prefix(1).uppercased() + text.dropFirst() : word.restore(text)
+                    }
+                    await self?.receive(result.autoReplacement.map(restore), result.candidates.map(restore), for: word)
+                }
+            }
+        }
+        showBar()
+    }
+
+    private func receive(_ replacement: String?, _ found: [String], for word: InputSession.Word) {
+        guard word == requested, word == session.suggestionWord else { return }
+        session.setCorrection(replacement, for: word)
+        candidates = found
+        showBar()
+    }
+
+    private var barItems: [BarItem?] = []
+
+    /// 바뀔 글이 있으면 [친 글, 바뀔 글, 다른 후보], 방금 바꿨으면 왼쪽에 되돌리기, 그 밖에는 후보 셋.
+    private func showBar() {
+        let done = session.lastConversion
+        if done == nil { showsUndo = false }
+        var items: [BarItem?] = []
+        // 줄 지우기의 안내와 되돌리기는 추천을 끄는 칸에서도 보인다.
+        let lineItem: BarItem? = lineArmed ? BarItem(text: "놓으면 한 줄 지우기", style: .message)
+            : session.deletedLine != nil ? BarItem(text: "되돌리기", style: .undo) : nil
+        if isPlainField {
+            barItems = [lineItem]
+            keyboard.showBar(lineItem.map { [$0] })
+            return
+        }
+        let shown = session.suggestionsEnabled ? candidates : []
+        if let lineItem, lineItem.style == .message {
+            items = [lineItem]
+        } else if let lineItem {
+            items = [lineItem] + shown.prefix(2).map { BarItem(text: $0) }
+        } else if showsUndo, let done {
+            items = [BarItem(text: done.original, style: .undo)] + shown.prefix(2).map { BarItem(text: $0) }
+        } else if let replacement = session.pendingReplacement {
+            items = [BarItem(text: session.currentWord, style: .typed),
+                     BarItem(text: replacement, style: .replacement),
+                     shown.first { $0 != replacement }.map { BarItem(text: $0) }]
+        } else {
+            items = shown.prefix(3).map { BarItem(text: $0) }
+        }
+        barItems = items
+        keyboard.showBar(items)
+    }
+
+    private func tapBar(_ index: Int) {
+        guard index < barItems.count, let item = barItems[index] else { return }
+        UIDevice.current.playInputClick()
+        switch item.style {
+        case .undo:
+            if session.deletedLine != nil { session.restoreDeletedLine() } else { session.undo() }
+        case .message: return
+        case .typed: session.keepTyped()
+        case .normal, .replacement: session.accept(item.text)
+        }
+        candidates = []
+        requested = nil
+        update()
+    }
+
+    // MARK: - 사용자 단어
+
+    private func applyUserWords() {
+        session.userWords = userDictionary.words + lexiconWords
+        session.shortcuts = lexiconShortcuts.merging(userDictionary.shortcuts) { _, mine in mine }
+        requested = nil
+    }
+
+    /// 친 글을 남기면 안 되는 칸: 비밀번호, 아이디, 인증번호, 연락처, 카드. 학습과 예외 저장을 하지 않는다.
+    private var isSensitiveField: Bool {
+        let proxy = textDocumentProxy
+        // 자동 교정을 끈 칸에는 "비밀번호 보기"로 드러난 칸과 아이디 칸이 들어간다.
+        if isPlainField || proxy.isSecureTextEntry == true || proxy.autocorrectionType == .no { return true }
+        guard let type = proxy.textContentType ?? nil else { return false }
+        let sensitive: [UITextContentType] = [
+            .password, .newPassword, .oneTimeCode, .username, .emailAddress, .telephoneNumber,
+            .creditCardNumber, .creditCardExpiration, .creditCardExpirationMonth, .creditCardExpirationYear,
+            .creditCardSecurityCode, .creditCardType, .creditCardName, .creditCardGivenName,
+            .creditCardMiddleName, .creditCardFamilyName,
+        ]
+        return sensitive.contains(type)
+    }
+
+    private var allowsLearning: Bool {
+        SharedSettings.learning && !isSensitiveField
+    }
+
+    private func learn(_ word: String) {
+        guard allowsLearning, UserStore.isLearnable(word) else { return }
+        learned[word, default: 0] += 1
+        let store = SharedSettings.userStore
+        storeQueue.async { store.record(word) }
+    }
+
+    private func loadSuggester() {
+        guard engine == nil else { return }
+        Task { [weak self] in
+            let engine = await Task.detached(priority: .utility, operation: { try? SuggestionEngine() }).value
+            guard let self, let engine else { return }
+            self.engine = engine
+            requested = nil
+            refreshSuggestions()
+        }
     }
 
     /// 첫 화면이 뜬 뒤 배경에서 읽는다. 준비 전이나 실패하면 변환 없이 입력한다.

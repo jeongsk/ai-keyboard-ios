@@ -26,7 +26,7 @@
   <section class="hero wrap">
     <div class="intro">
       <h1>한/영 키를 <span class="nb">잊어도</span> 괜찮습니다</h1>
-      <p>영문 자판인 줄 모르고 친 한국어를 스페이스 한 번에 한글로 바꾸는 iPhone 키보드입니다. 한글 자판에서 친 영어도 되돌려 줍니다.</p>
+      <p>영문 자판인 줄 모르고 친 한국어를 스페이스 한 번에 한글로 바꾸는 iPhone 키보드입니다. 한글 자판에서 친 영어도 되돌려 줍니다. 단어를 추천하고 오타도 고칩니다.</p>
       <p><a href="#build">직접 빌드하기</a></p>
     </div>
 
@@ -46,18 +46,27 @@
     <h2 id="shots-title">손에 익은 모양 그대로</h2>
     <p class="lead">키 위치와 크기를 iPhone 순정 키보드 화면에서 재서 맞췄습니다. 새로 익힐 것이 없습니다.</p>
     <div class="shots" tabindex="0" role="group" aria-label="앱 화면 모음">
-      <figure><img src="images/light.png" width="603" height="1311" loading="lazy" alt="밝은 화면에 뜬 두벌식 자판"><figcaption>두벌식 자판</figcaption></figure>
-      <figure><img src="images/converted.png" width="603" height="1311" loading="lazy" alt="입력 칸에 한글이 있고 키보드 위에 한글 ← Gksrmf 라고 표시된 화면"><figcaption>바꾼 내용을 키보드 위에 표시</figcaption></figure>
-      <figure><img src="images/exceptions.png" width="603" height="1311" loading="lazy" alt="설정 앱에 자동 변환과 진동 스위치, 예외 단어 세 개가 보이는 화면"><figcaption>되돌린 단어를 모은 설정 앱</figcaption></figure>
-      <figure><img src="images/dark.png" width="603" height="1311" loading="lazy" alt="어두운 화면에 뜬 두벌식 자판"><figcaption>어두운 화면</figcaption></figure>
+      <figure><img src="images/light.png" width="603" height="1311" loading="lazy" alt="두벌식 자판 위에 안녕하세요, 안녕히, 안녕하십니까 추천이 보이는 화면"><figcaption>추천 단어 세 칸</figcaption></figure>
+      <figure><img src="images/converted.png" width="603" height="1311" loading="lazy" alt="입력 칸에 한글이 있고 키보드 위 왼쪽에 Gksrmf 되돌리기 칸이 보이는 화면"><figcaption>바꾼 직후 되돌리기</figcaption></figure>
+      <figure><img src="images/dictionary.png" width="603" height="1311" loading="lazy" alt="사용자 사전 화면에 단어 두 개와 줄임말 하나, 자주 쓰는 단어 스위치가 보이는 화면"><figcaption>사용자 사전과 줄임말</figcaption></figure>
+      <figure><img src="images/exceptions.png" width="603" height="1311" loading="lazy" alt="설정 앱에 자동 변환, 자동 교정, 추천 단어, 진동 스위치와 예외 단어 세 개가 보이는 화면"><figcaption>설정과 예외 단어</figcaption></figure>
+      <figure><img src="images/dark.png" width="603" height="1311" loading="lazy" alt="어두운 화면의 자판 위에 감사합니다 등 추천이 보이는 화면"><figcaption>어두운 화면</figcaption></figure>
     </div>
   </section>
 
   <section class="wrap split" aria-labelledby="undo-title">
     <h2 id="undo-title">잘못 바뀌면 지우기 한 번</h2>
     <div>
-      <p>바뀐 직후 지우기를 누르면 친 그대로 돌아옵니다. 되돌린 단어는 기억해 두고 다시 바꾸지 않습니다.</p>
-      <p>웹 주소와 이메일, 숫자를 넣는 칸에서는 자동 변환이 꺼집니다.</p>
+      <p>바뀐 직후 지우기를 누르면 친 그대로 돌아옵니다. 한/영 변환도 오타 교정도 같습니다. 되돌린 단어는 다시 바꾸지 않습니다.</p>
+      <p>웹 주소와 이메일, 숫자를 넣는 칸, 자동 교정을 끈 칸에서는 자동 변환과 교정이 꺼집니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" aria-labelledby="delete-title">
+    <h2 id="delete-title">한 줄도 손가락 한 번</h2>
+    <div>
+      <p>지우기 키를 왼쪽으로 밀었다 떼면 커서 앞 한 줄이 지워지고, 추천 줄의 ‘되돌리기’로 되살립니다. 떼기 전에 손가락을 되돌리면 취소됩니다. 긴 글에서는 앱이 키보드에 알려 주는 범위까지만 지워질 수 있습니다.</p>
+      <p>길게 누르면 글자를 지우다가 단어째 지웁니다.</p>
     </div>
   </section>
 
@@ -74,17 +83,29 @@
       </table>
       <p>시험 단어는 판별에 쓰는 단어 목록과 출처가 같습니다. 실제로 쓸 때는 이보다 덜 맞을 수 있습니다.</p>
       <p>짧은 약어에는 약합니다. 약어 48개 중 6개가 한글로 잘못 바뀝니다. 예를 들어 <code>dns</code>는 ‘운’, <code>sms</code>는 ‘는’이 됩니다.</p>
+      <table>
+        <caption>추천·교정: 표를 만들 때 쓰지 않은 Tatoeba 문장으로 잰 결과</caption>
+        <tbody>
+          <tr><th scope="row">바른 한국어 낱말을 자동 교정</th><td>7,294개 중 <b>4개</b></td></tr>
+          <tr><th scope="row">바른 영어 낱말을 자동 교정</th><td>46,515개 중 <b>0개</b></td></tr>
+          <tr><th scope="row">만든 오타를 바르게 자동 교정 <small>(한국어 · 영어)</small></th><td><b>48.6% · 37.2%</b></td></tr>
+          <tr><th scope="row">만든 오타를 틀리게 자동 교정 <small>(한국어 · 영어)</small></th><td><b>0.4% · 1.3%</b></td></tr>
+          <tr><th scope="row">만든 오타의 정답이 후보 3개 안 <small>(한국어 · 영어)</small></th><td><b>72.0% · 67.9%</b></td></tr>
+        </tbody>
+      </table>
+      <p>한국어 4개 중 3개는 원문의 오타를 바로 고친 것이고 1개가 잘못 고친 것입니다. 이 문장들에서 발견한 문제 하나를 규칙으로 고친 뒤 다시 잰 값입니다. 오타는 프로그램으로 만든 것이라 실제와 다를 수 있습니다.</p>
+      <p>오타의 절반 넘게는 자동으로 고치지 못합니다. 두 키 이하는 고치지 않고, ‘기다릴께’처럼 놓치는 것도 있습니다.</p>
     </div>
   </section>
 
   <section class="wrap split" aria-labelledby="plan-title">
     <h2 id="plan-title">AI 기능은 아직 없습니다</h2>
     <div>
-      <p>지금 쓸 수 있는 것은 기본 자판과 한/영 자동 변환입니다. 나머지는 차례로 만들고 있습니다.</p>
+      <p>지금 쓸 수 있는 것은 자판, 한/영 자동 변환, 추천과 교정입니다. AI 기능은 만들고 있습니다.</p>
       <dl>
-        <div><dt>지금 가능</dt><dd>두벌식, 영문, 숫자, 기호 자판. 한/영 자동 변환과 되돌리기. 키 소리와 진동. 스페이스를 누른 채 커서 이동.</dd></div>
-        <div><dt>개발 중</dt><dd>단어 추천, 오타 교정, 사용자 사전</dd></div>
-        <div><dt>예정</dt><dd>AI로 글 다듬기, 말투 바꾸기, 번역. 그다음은 답장 제안, 받아쓰기, 자주 쓰는 문구, 클립보드.</dd></div>
+        <div><dt>지금 가능</dt><dd>두벌식, 영문, 숫자, 기호 자판. 한/영 자동 변환. 추천 단어와 오타 교정, 되돌리기. 사용자 사전과 줄임말. 한 줄 지우기, 단어째 지우기. 키 소리와 진동. 스페이스를 누른 채 커서 이동.</dd></div>
+        <div><dt>개발 중</dt><dd>3단계: AI로 글 다듬기, 말투 바꾸기, 번역</dd></div>
+        <div><dt>예정</dt><dd>4단계: 답장 제안, 받아쓰기, 자주 쓰는 문구, 클립보드</dd></div>
       </dl>
     </div>
   </section>
@@ -92,8 +113,11 @@
   <section class="wrap split" aria-labelledby="privacy-title">
     <h2 id="privacy-title">친 글은 기기 밖으로 나가지 않습니다</h2>
     <div>
-      <p>한/영 판별은 iPhone 안에서만 합니다. 현재 키보드에는 네트워크를 쓰는 코드가 없고, 입력한 글을 로그나 파일에 남기지 않습니다.</p>
-      <p>친 글 가운데 저장하는 것은 자동 변환을 되돌린 단어뿐이며, 앱에서 지울 수 있습니다. 외부 AI를 쓰는 기능이 추가되면 이 설명도 함께 고치겠습니다.</p>
+      <p>판별, 추천, 교정은 iPhone 안에서만 합니다. 현재 앱과 키보드에는 네트워크를 쓰는 코드가 없고, 친 문장을 로그나 파일에 남기지 않습니다.</p>
+      <p>대신 <b>자주 쓰는 단어와 친 횟수를 iPhone 안에 저장합니다. 기본이 켜짐이며</b>, 앱에서 끄거나 지울 수 있습니다. 사용자 사전의 단어와 줄임말, 자동 변환·교정을 되돌린 단어도 저장하고 앱에서 지울 수 있습니다.</p>
+      <p>iOS의 텍스트 대치와 연락처 이름은 받아 와서 추천과 교정에 쓰고, 목록은 저장하지 않습니다. 직접 친 단어는 연락처 이름과 같아도 자주 쓰는 단어에 셀 수 있습니다.</p>
+      <p>웹 주소·이메일·숫자·전화번호 자판 칸, 비밀번호처럼 가려지는 칸, 자동 교정을 끈 칸, 앱이 비밀번호·인증번호·아이디·이메일·전화번호·카드 정보라고 알려 준 칸에서는 자주 쓰는 단어와 되돌린 단어를 저장하지 않습니다. <b>앱이 칸 종류를 알려 주지 않으면 구별하지 못합니다.</b></p>
+      <p>외부 AI를 쓰는 기능이 추가되면 이 설명도 함께 고치겠습니다.</p>
     </div>
   </section>
 
@@ -106,13 +130,13 @@ cd ai-keyboard-ios
 xcodegen generate
 open AIKeyboard.xcodeproj</code></pre>
       <p>실기기에 설치하려면 개발 팀, 번들 ID, App Group을 본인 것으로 바꿔야 합니다. 바꿀 곳은 <a href="https://github.com/jeongsk/ai-keyboard-ios#빌드">README의 빌드 설명</a>에 적어 두었습니다.</p>
-      <p>설치한 뒤 <b>설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가</b>에서 ‘AI 키보드’를 고릅니다. 진동과 예외 단어 저장에는 ‘전체 접근 허용’이 필요합니다.</p>
+      <p>설치한 뒤 <b>설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가</b>에서 ‘AI 키보드’를 고릅니다. 진동과 단어 저장에는 ‘전체 접근 허용’이 필요합니다.</p>
     </div>
   </section>
 </main>
 
 <footer class="wrap">
-  <p><a href="https://github.com/jeongsk/ai-keyboard-ios">소스 코드</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/LICENSE">MIT 라이선스</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/Packages/LanguageDetector/THIRD_PARTY_NOTICES.md">가져다 쓴 코드와 데이터</a></p>
+  <p><a href="https://github.com/jeongsk/ai-keyboard-ios">소스 코드</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/LICENSE">MIT 라이선스</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/Packages/LanguageDetector/THIRD_PARTY_NOTICES.md">한/영 판별의 출처</a> <a href="https://github.com/jeongsk/ai-keyboard-ios/blob/main/Packages/Suggester/THIRD_PARTY_NOTICES.md">추천·교정의 출처</a></p>
   <p>단어 데이터는 MIT가 아니라 각 자료의 조건을 따릅니다. Apple과 관련이 없는 개인 프로젝트입니다.</p>
 </footer>
 <script src="demo.js"></script>

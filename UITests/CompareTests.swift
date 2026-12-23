@@ -36,6 +36,20 @@ final class CompareTests: XCTestCase {
         app.keys["g"].press(forDuration: 6)
     }
 
+    /// 추천 줄: 바뀔 글이 있는 상태.
+    func testOurBar() throws {
+        let mode = XCUIDevice.shared.appearance == .dark ? "dark" : "light"
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset"]
+        app.launch()
+        app.descendants(matching: .any)["sample"].firstMatch.tap()
+        XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 10))
+        sleep(2)
+        if app.keys["q"].label == "ㅂ" { app.keys["language"].tap() }
+        for key in "recieve" { app.keys[String(key)].tap() }
+        try record(app, "\(mode)-recieve")
+    }
+
     /// 양방향 변환을 한 번씩 한 뒤 멈춰 둔다. 그동안 밖에서 footprint로 확장의 메모리를 잰다.
     func testIdleAfterConversion() {
         let app = XCUIApplication()

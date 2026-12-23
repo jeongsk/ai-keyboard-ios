@@ -59,4 +59,52 @@ final class KeyboardViewTests: XCTestCase {
         up(finger)
         XCTAssertEqual(actions, [.shift, .shiftRelease])
     }
+
+    private func drag(_ finger: Finger, by dx: CGFloat) {
+        let start = center("delete")
+        view.touchMove(ObjectIdentifier(finger), to: CGPoint(x: start.x + dx, y: start.y))
+    }
+
+    func testSwipeDeleteArmsCancelsAndCommits() {
+        var armed: [Bool] = []
+        view.canSwipeDelete = { true }
+        view.onLineArm = { armed.append($0) }
+        let a = Finger()
+        down(a, "delete")
+        drag(a, by: -8)    // 아직 밀기가 아니다
+        drag(a, by: -45)
+        drag(a, by: -20)   // 되돌아오면 취소
+        up(a)
+        XCTAssertEqual(actions, [.deletePress, .cancelDelete])
+        XCTAssertEqual(armed, [true, false])
+
+        actions = []
+        down(a, "delete")
+        drag(a, by: -50)
+        up(a)
+        XCTAssertEqual(actions, [.deletePress, .deleteLine])
+
+        actions = []
+        down(a, "delete")
+        up(a)
+        XCTAssertEqual(actions, [.deletePress])
+    }
+
+    func testNoSwipeAfterRepeatStartsOrWhenNotAllowed() {
+        view.canSwipeDelete = { true }
+        let a = Finger()
+        down(a, "delete")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        drag(a, by: -60)
+        up(a)
+        XCTAssertFalse(actions.contains(.deleteLine))
+        XCTAssertTrue(actions.contains(.backspace))
+
+        view.canSwipeDelete = { false }
+        actions = []
+        down(a, "delete")
+        drag(a, by: -60)
+        up(a)
+        XCTAssertEqual(actions, [.deletePress])
+    }
 }

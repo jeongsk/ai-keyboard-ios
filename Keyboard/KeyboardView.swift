@@ -3,7 +3,7 @@ import UIKit
 enum KeyAction: Equatable {
     case letter(Character)   // QWERTY 자리(소문자)
     case symbol(String)
-    case space, newline, backspace, shift, shiftRelease, language, numbers, symbols, letters, globe
+    case space, newline, backspace, deleteWord, deletePress, cancelDelete, deleteLine, shift, shiftRelease, language, numbers, symbols, letters, globe
 }
 
 struct KeyboardState: Equatable {
@@ -14,6 +14,93 @@ struct KeyboardState: Equatable {
     var capsLocked = false
     var returnType = UIReturnKeyType.default
     var needsGlobe = false
+}
+
+/// 추천 줄의 한 칸.
+struct BarItem: Equatable {
+    enum Style { case normal, typed, replacement, undo, message }
+    var text: String
+    var style = Style.normal
+
+    var title: String {
+        switch style {
+        case .typed: "“\(text)”"
+        case .undo: "↩ \(text)"
+        default: text
+        }
+    }
+}
+
+/// 순정처럼 세 칸과 가는 구분선.
+private final class SuggestionBar: UIView {
+    var onTap: ((Int) -> Void)?
+    private(set) var buttons: [UIButton] = []
+    private var dividers: [UIView] = []
+    private let highlight = UIView()
+
+    init() {
+        super.init(frame: .zero)
+        // 순정(iOS 27) 추천 줄에서 잰 값: 칸 너비의 알약 모양 강조, 17pt 회색 글자.
+        highlight.backgroundColor = .barHighlight
+        highlight.layer.cornerRadius = 19
+        highlight.layer.cornerCurve = .continuous
+        highlight.isUserInteractionEnabled = false
+        addSubview(highlight)
+        for index in 0..<3 {
+            let button = UIButton(type: .system)
+            button.tintColor = .barText
+            button.titleLabel?.font = .systemFont(ofSize: 17)
+            button.titleLabel?.lineBreakMode = .byTruncatingMiddle
+            button.accessibilityIdentifier = "candidate-\(index)"
+            button.addAction(UIAction { [unowned self] _ in onTap?(index) }, for: .touchUpInside)
+            addSubview(button)
+            buttons.append(button)
+        }
+        for _ in 0..<2 {
+            let line = UIView()
+            line.backgroundColor = .separator
+            addSubview(line)
+            dividers.append(line)
+        }
+        show([])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var items: [BarItem?] = []
+
+    func show(_ items: [BarItem?]) {
+        self.items = items
+        highlight.isHidden = true
+        for (index, button) in buttons.enumerated() {
+            let item = index < items.count ? items[index] : nil
+            button.setTitle(item?.title, for: .normal)
+            button.tintColor = item?.style == .replacement ? .barTextHighlighted : .barText
+            button.isHidden = item == nil
+            if item?.style == .replacement { highlight.isHidden = false }
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width / 3
+        for (index, button) in buttons.enumerated() {
+            let item = index < items.count ? items[index] : nil
+            button.frame = item?.style == .message
+                ? CGRect(x: 4, y: 6, width: bounds.width - 8, height: 38)
+                : CGRect(x: CGFloat(index) * width + 4, y: 6, width: width - 8, height: 38)
+            if item?.style == .replacement {
+                highlight.frame = CGRect(x: CGFloat(index) * width, y: 6, width: width, height: 38)
+            }
+        }
+        for (index, line) in dividers.enumerated() {
+            line.frame = CGRect(x: CGFloat(index + 1) * width - 0.5, y: 13, width: 1, height: 24)
+            // 강조 칸 옆에는 구분선을 두지 않는다. 안내 문구는 줄 전체를 쓴다.
+            line.isHidden = items.contains { $0?.style == .message }
+                || [index, index + 1].contains { $0 < items.count && items[$0]?.style == .replacement }
+        }
+    }
 }
 
 private struct Key {
@@ -42,6 +129,9 @@ private extension UIColor {
     // 순정(iOS 27) 화면에서 잰 색. 어두운 화면의 키는 배경 위 반투명 흰색이다.
     static let key = dynamic(.white, UIColor(white: 1, alpha: 0.163))
     static let pressedKey = dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34))
+    static let barText = dynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6))
+    static let barTextHighlighted = dynamic(UIColor(white: 0, alpha: 0.8), .white)
+    static let barHighlight = dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37))
     static let popup = dynamic(.white, UIColor(white: 0.42, alpha: 1))
 }
 
@@ -189,7 +279,13 @@ final class KeyboardView: UIInputView {
     var onTouchDown: (() -> Void)?
     var onCursorMove: ((Int) -> Void)?
     var onCursorEnd: (() -> Void)?
-    var onNotice: (() -> Void)?
+    var onBar: ((Int) -> Void)?
+    /// 지우기를 밀 수 있는지(문맥이 있고 선택한 글이 없을 때).
+    var canSwipeDelete: (() -> Bool)?
+    /// 줄 지우기 준비 상태가 바뀌었다.
+    var onLineArm: ((Bool) -> Void)?
+    static let swipeStart: CGFloat = 10
+    static let swipeArm: CGFloat = 40
     let globeButton = UIButton(type: .system)
 
     var state = KeyboardState() {
@@ -200,7 +296,7 @@ final class KeyboardView: UIInputView {
         case press          // 떼면 입력
         case done           // 이미 처리함
         case shift          // shift를 누르고 있음(글자로 끌 수도 있다)
-        case delete
+        case delete(startX: CGFloat, swiping: Bool, armed: Bool)
         case cursor(lastX: CGFloat)
         case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
     }
@@ -217,9 +313,10 @@ final class KeyboardView: UIInputView {
     private var touches: [TouchID: Touch] = [:]
     private var popups: [TouchID: PopupView] = [:]
     private var deleteTimer: Timer?
+    /// 반복 삭제가 시작되면 밀기로 바뀌지 않는다.
+    private var isRepeating = false
     private var cursorTimer: Timer?
-    private let notice = UIButton(type: .system)
-    private var noticeTimer: Timer?
+    private let bar = SuggestionBar()
     private var builtWidth: CGFloat = 0
 
     init() {
@@ -227,12 +324,8 @@ final class KeyboardView: UIInputView {
         isMultipleTouchEnabled = true
         // 완전히 투명하면 확장에서 터치를 못 받는다.
         backgroundColor = UIColor(white: 0.5, alpha: 0.001)
-        notice.isHidden = true
-        notice.titleLabel?.font = .systemFont(ofSize: 17)
-        notice.tintColor = .label
-        notice.accessibilityIdentifier = "notice"
-        notice.addAction(UIAction { [unowned self] _ in onNotice?() }, for: .touchUpInside)
-        addSubview(notice)
+        bar.onTap = { [unowned self] in onBar?($0) }
+        addSubview(bar)
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.tintColor = .label
         globeButton.backgroundColor = .key
@@ -246,18 +339,20 @@ final class KeyboardView: UIInputView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        notice.frame = CGRect(x: 8, y: 0, width: bounds.width - 16, height: Self.barHeight)
+        bar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
         if bounds.width != builtWidth { rebuild() }
     }
 
-    func showNotice(_ text: String?) {
-        noticeTimer?.invalidate()
-        notice.setTitle(text, for: .normal)
-        notice.isHidden = text == nil
-        guard text != nil else { return }
-        noticeTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.notice.isHidden = true }
-        }
+    /// 추천 줄. 키 배치(state)와 따로 바뀌어 키를 다시 만들지 않는다. nil이면 줄을 비운다.
+    func showBar(_ items: [BarItem?]?) {
+        bar.isHidden = items == nil
+        bar.show(items ?? [])
+        updateAccessibility()
+    }
+
+    private func updateAccessibility() {
+        accessibilityElements = (bar.isHidden ? [] : bar.buttons.filter { !$0.isHidden })
+            + keys.compactMap { keyViews[$0.id] } + (state.needsGlobe ? [globeButton] : [])
     }
 
     // MARK: - 배치
@@ -279,7 +374,7 @@ final class KeyboardView: UIInputView {
             insertSubview(view, at: 0)
             keyViews[key.id] = view
         }
-        accessibilityElements = [notice] + keys.compactMap { keyViews[$0.id] } + (state.needsGlobe ? [globeButton] : [])
+        updateAccessibility()
     }
 
     private func makeKeys(width: CGFloat) -> [Key] {
@@ -386,7 +481,12 @@ final class KeyboardView: UIInputView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard self.point(inside: point, with: event) else { return nil }
-        if point.y < Self.barHeight { return notice.isHidden ? self : notice }
+        if point.y < Self.barHeight {
+            if !bar.isHidden, let button = bar.buttons.first(where: { !$0.isHidden && $0.frame.minX <= point.x && point.x <= $0.frame.maxX }) {
+                return button
+            }
+            return self
+        }
         if state.needsGlobe, globeButton.frame.insetBy(dx: -3, dy: -5).contains(point) { return globeButton }
         return self
     }
@@ -431,12 +531,16 @@ final class KeyboardView: UIInputView {
         if isCursorMode { return }
         // 앞 키를 누른 채 다음 키를 누르면 앞 키를 바로 입력한다.
         commitPending()
+        // 밀던 중에 다른 키를 누르면 밀기는 취소한다.
+        for (other, held) in touches {
+            if case .delete(_, true, _) = held.mode { touchUp(other, cancelled: true) }
+        }
         guard let key = key(at: point) else { return }
         onTouchDown?()
         var mode = Mode.press
         switch key.action {
         case .backspace:
-            mode = .delete
+            mode = .delete(startX: point.x, swiping: false, armed: false)
             startDeleting()
         case .shift:
             mode = .shift
@@ -450,7 +554,8 @@ final class KeyboardView: UIInputView {
         touches[id] = Touch(key: key, mode: mode, location: point)
         press(id, key)
         switch key.action {
-        case .backspace, .shift, .numbers, .symbols, .letters: onAction?(key.action)
+        case .backspace: onAction?(.deletePress)
+        case .shift, .numbers, .symbols, .letters: onAction?(key.action)
         default: break
         }
     }
@@ -474,7 +579,18 @@ final class KeyboardView: UIInputView {
             held.key = key
             touches[id] = held
             press(id, key)
-        case .done, .delete:
+        case .delete(let startX, var swiping, let armed):
+            let distance = startX - point.x
+            if !swiping {
+                guard distance >= Self.swipeStart, !isRepeating, canSwipeDelete?() == true else { return }
+                swiping = true
+                deleteTimer?.invalidate()
+            }
+            let now = distance >= Self.swipeArm
+            held.mode = .delete(startX: startX, swiping: swiping, armed: now)
+            touches[id] = held
+            if now != armed { onLineArm?(now) }
+        case .done:
             break
         }
     }
@@ -491,8 +607,12 @@ final class KeyboardView: UIInputView {
             // shift에서 글자로 끌어다 떼면 그 글자 하나만 대문자로.
             if !cancelled, case .letter = held.key.action { onAction?(held.key.action) }
             onAction?(.shiftRelease)
-        case .delete:
+        case .delete(_, let swiping, let armed):
             deleteTimer?.invalidate()
+            if swiping {
+                if armed { onLineArm?(false) }
+                onAction?(armed && !cancelled ? .deleteLine : .cancelDelete)
+            }
         case .cursor:
             keyViews.values.forEach { $0.isFaded = false }
             onCursorEnd?()
@@ -535,13 +655,18 @@ final class KeyboardView: UIInputView {
 
     private func startDeleting() {
         deleteTimer?.invalidate()
+        isRepeating = false
         var count = 0
-        // 0.5초 뒤부터 반복하고 점점 빨라진다.
+        // 순정처럼 0.5초 뒤부터 글자를 반복해 지우고, 2.5초부터는 단어째 지운다.
         deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 count += 1
-                let interval = count < 30 ? 2 : 1
-                if count >= 10, count % interval == 0 { self?.onAction?(.backspace) }
+                if count >= 10 { self?.isRepeating = true }
+                if count >= 50 {
+                    if count % 6 == 0 { self?.onAction?(.deleteWord) }
+                } else if count >= 10, count % (count < 30 ? 2 : 1) == 0 {
+                    self?.onAction?(.backspace)
+                }
             }
         }
     }
