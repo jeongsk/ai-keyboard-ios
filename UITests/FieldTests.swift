@@ -30,10 +30,25 @@ final class FieldTests: XCTestCase {
         for key in "dkssud" { tap(String(key)) }
         tap("space")
         XCTAssertEqual(field.value as? String, "dkssud ")
+        XCTAssertFalse(app.buttons["candidate-0"].exists, "추천 없음")
     }
 
     func testURL() { assertNotConverted("url") }
     func testEmail() { assertNotConverted("email") }
+
+    /// autocorrectionType == .no: 자동 교정과 자동 변환은 안 하고 후보는 보인다.
+    func testNoAutoCorrectionField() {
+        let field = focus("noCorrection")
+        if app.keys["q"].label == "ㅂ" { tap("language") }
+        if app.keys["q"].label == "Q" { tap("shift") }
+        for key in "recieve" { tap(String(key)) }
+        XCTAssertTrue(app.buttons["candidate-0"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["candidate-0"].label.hasPrefix("“"), "바뀔 글 미리 보기 없음")
+        tap("space")
+        for key in "dkssud" { tap(String(key)) }
+        tap("space")
+        XCTAssertEqual(field.value as? String, "recieve dkssud ")
+    }
 
     func testNumberPad() {
         let field = focus("number")

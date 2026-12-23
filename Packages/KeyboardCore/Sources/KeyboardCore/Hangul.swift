@@ -25,11 +25,39 @@ public enum Dubeolsik {
     }
 }
 
+extension Dubeolsik {
+    /// 한글 글을 두벌식으로 치는 QWERTY 글자. 한글이 아닌 글자가 있으면 nil.
+    public static func keys(for text: String) -> String? {
+        func key(_ jamo: Character) -> String? {
+            if let found = consonants.first(where: { $0.value == jamo }) ?? vowels.first(where: { $0.value == jamo }) {
+                return String(found.key)
+            }
+            guard let parts = Syllable.parts(of: jamo) else { return nil }
+            return parts.compactMap(key).joined()
+        }
+        var result = ""
+        for character in text {
+            let scalar = character.unicodeScalars.first!.value
+            var jamo = [character]
+            if (0xAC00...0xD7A3).contains(scalar) {
+                let index = Int(scalar - 0xAC00)
+                jamo = [Syllable.choList[index / 588], Syllable.jungList[index % 588 / 28]]
+                if index % 28 > 0 { jamo.append(Syllable.jongList[index % 28 - 1]) }
+            }
+            for one in jamo {
+                guard let typed = key(one) else { return nil }
+                result += typed
+            }
+        }
+        return result.isEmpty ? nil : result
+    }
+}
+
 /// 조합 중인 글자 하나.
 struct Syllable {
-    private static let choList = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ")
-    private static let jungList = Array("ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ")
-    private static let jongList = Array("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
+    static let choList = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ")
+    static let jungList = Array("ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ")
+    static let jongList = Array("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
     private static let compoundVowels: [String: Character] = [
         "ㅗㅏ": "ㅘ", "ㅗㅐ": "ㅙ", "ㅗㅣ": "ㅚ", "ㅜㅓ": "ㅝ", "ㅜㅔ": "ㅞ", "ㅜㅣ": "ㅟ", "ㅡㅣ": "ㅢ",
     ]
@@ -37,6 +65,12 @@ struct Syllable {
         "ㄱㅅ": "ㄳ", "ㄴㅈ": "ㄵ", "ㄴㅎ": "ㄶ", "ㄹㄱ": "ㄺ", "ㄹㅁ": "ㄻ", "ㄹㅂ": "ㄼ",
         "ㄹㅅ": "ㄽ", "ㄹㅌ": "ㄾ", "ㄹㅍ": "ㄿ", "ㄹㅎ": "ㅀ", "ㅂㅅ": "ㅄ",
     ]
+
+    /// 겹모음·겹받침을 이루는 낱자 둘.
+    static func parts(of jamo: Character) -> [Character]? {
+        (compoundVowels.first { $0.value == jamo } ?? compoundFinals.first { $0.value == jamo })
+            .map { Array($0.key) }
+    }
 
     var cho: Character?
     var jung: [Character] = []

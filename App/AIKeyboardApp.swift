@@ -1,7 +1,22 @@
+import KeyboardCore
 import SwiftUI
 
 @main
 struct AIKeyboardApp: App {
+    init() {
+        #if DEBUG
+        // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다.
+        if ProcessInfo.processInfo.arguments.contains("-reset") {
+            for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
+                        SharedSettings.learningKey, SharedSettings.exceptionsKey] {
+                SharedSettings.defaults.removeObject(forKey: key)
+            }
+            SharedSettings.userStore.save(UserDictionary())
+            SharedSettings.userStore.removeAllLearned()
+        }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             // 시험용 입력 칸 화면. launch argument로만 보인다.
@@ -17,6 +32,8 @@ struct AIKeyboardApp: App {
 struct ContentView: View {
     @AppStorage(SharedSettings.autoConvertKey, store: SharedSettings.defaults) private var autoConvert = true
     @AppStorage(SharedSettings.hapticsKey, store: SharedSettings.defaults) private var haptics = true
+    @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
+    @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var exceptions = SharedSettings.exceptions
@@ -43,7 +60,13 @@ struct ContentView: View {
                 }
                 Section {
                     Toggle("한/영 자동 변환", isOn: $autoConvert)
+                    Toggle("자동 교정", isOn: $autoCorrect)
+                    Toggle("추천 단어", isOn: $suggestions)
                     Toggle("키 진동", isOn: $haptics)
+                }
+                Section {
+                    NavigationLink("사용자 사전") { UserDictionaryView() }
+                        .accessibilityIdentifier("userDictionary")
                 }
                 Section {
                     if exceptions.isEmpty {
@@ -76,6 +99,8 @@ private struct FieldsView: View {
     @State private var number = ""
     @State private var search = ""
     @State private var message = ""
+    @State private var plain = ""
+    @State private var phone = ""
 
     var body: some View {
         Form {
@@ -84,6 +109,8 @@ private struct FieldsView: View {
             TextField("숫자", text: $number).keyboardType(.numberPad).accessibilityIdentifier("number")
             TextField("검색", text: $search).submitLabel(.search).accessibilityIdentifier("search")
             TextField("전송", text: $message).submitLabel(.send).accessibilityIdentifier("send")
+            TextField("교정 끔", text: $plain).autocorrectionDisabled().accessibilityIdentifier("noCorrection")
+            TextField("전화번호", text: $phone).textContentType(.telephoneNumber).accessibilityIdentifier("phone")
         }
     }
 }
