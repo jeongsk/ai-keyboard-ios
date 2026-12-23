@@ -1,0 +1,560 @@
+import UIKit
+
+enum KeyAction: Equatable {
+    case letter(Character)   // QWERTY 자리(소문자)
+    case symbol(String)
+    case space, newline, backspace, shift, shiftRelease, language, numbers, symbols, letters, globe
+}
+
+struct KeyboardState: Equatable {
+    enum Plane { case letters, numbers, symbols }
+    var korean = true
+    var plane = Plane.letters
+    var shifted = false
+    var capsLocked = false
+    var returnType = UIReturnKeyType.default
+    var needsGlobe = false
+}
+
+private struct Key {
+    var id: String
+    var action: KeyAction
+    var frame: CGRect
+    var title = ""
+    var symbol: String?
+    var fontSize: CGFloat = 22
+    var label: String
+    var prominent = false
+    var mark: String?
+
+    var showsPopup: Bool {
+        switch action {
+        case .letter, .symbol: true
+        default: false
+        }
+    }
+}
+
+private extension UIColor {
+    static func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+    // 순정(iOS 27) 화면에서 잰 색. 어두운 화면의 키는 배경 위 반투명 흰색이다.
+    static let key = dynamic(.white, UIColor(white: 1, alpha: 0.163))
+    static let pressedKey = dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34))
+    static let popup = dynamic(.white, UIColor(white: 0.42, alpha: 1))
+}
+
+private final class KeyView: UIView {
+    let key: Key
+    private let title = UILabel()
+    private let icon = UIImageView()
+    var activate: (() -> Void)?
+
+    init(_ key: Key) {
+        self.key = key
+        super.init(frame: key.frame)
+        isUserInteractionEnabled = false
+        layer.cornerRadius = 9
+        layer.cornerCurve = .continuous
+
+        let color: UIColor = key.prominent ? .white : .label
+        if let symbol = key.symbol {
+            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))
+            icon.tintColor = color
+            icon.contentMode = .center
+            icon.frame = bounds
+            addSubview(icon)
+        } else {
+            title.text = key.title
+            title.font = .systemFont(ofSize: key.fontSize)
+            title.textColor = color
+            title.textAlignment = .center
+            title.frame = bounds.offsetBy(dx: 0, dy: Self.titleOffset(key.title))
+            addSubview(title)
+        }
+        backgroundColor = key.prominent ? .systemBlue : .key
+        // 순정처럼 스페이스 오른쪽 아래에 지금 자판을 작게 적는다.
+        if let mark = key.mark {
+            title.text = mark
+            title.font = .systemFont(ofSize: 13)
+            title.textColor = .tertiaryLabel
+            title.textAlignment = .right
+            title.frame = CGRect(x: 0, y: bounds.maxY - 19, width: bounds.width - 7, height: 16)
+        }
+
+        isAccessibilityElement = true
+        accessibilityIdentifier = key.id
+        accessibilityLabel = key.label
+        accessibilityTraits = .keyboardKey
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// 순정은 글자 모양에 맞춰 세로 위치를 잡는다. 화면에서 잰 차이를 pt로 옮긴 값.
+    private static func titleOffset(_ title: String) -> CGFloat {
+        guard title.count == 1, let c = title.first else { return -1 }
+        if "ㅕㅑㅐㅔㅓㅏㅣㅒㅖ".contains(c) { return -1 }
+        if "ㅠㅜㅡ".contains(c) { return -4.33 }
+        if ("ㄱ"..."ㅎ").contains(c) || "ㅛㅗ".contains(c) { return 0 }
+        return c.isLowercase ? -2.33 : -1
+    }
+
+    var isPressed = false {
+        didSet {
+            backgroundColor = key.prominent ? .systemBlue : (isPressed && !key.showsPopup ? .pressedKey : .key)
+        }
+    }
+
+    var isFaded = false {
+        didSet {
+            title.alpha = isFaded ? 0 : 1
+            icon.alpha = isFaded ? 0 : 1
+        }
+    }
+
+    override func accessibilityActivate() -> Bool {
+        activate?()
+        return true
+    }
+}
+
+/// 누른 글자를 키 위에 크게 보여 준다.
+private final class PopupView: UIView {
+    init(key: Key, in width: CGFloat) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        let k = key.frame
+        let w = k.width + 26
+        let x = min(max(k.midX - w / 2, 2), width - w - 2)
+        let head = CGRect(x: x, y: k.minY - 52, width: w, height: 48)
+
+        let path = UIBezierPath()
+        let r: CGFloat = 12
+        path.move(to: CGPoint(x: head.minX, y: head.minY + r))
+        path.addQuadCurve(to: CGPoint(x: head.minX + r, y: head.minY), controlPoint: head.origin)
+        path.addLine(to: CGPoint(x: head.maxX - r, y: head.minY))
+        path.addQuadCurve(to: CGPoint(x: head.maxX, y: head.minY + r), controlPoint: CGPoint(x: head.maxX, y: head.minY))
+        path.addLine(to: CGPoint(x: head.maxX, y: head.maxY - 8))
+        path.addCurve(to: CGPoint(x: k.maxX, y: k.minY + 12),
+                      controlPoint1: CGPoint(x: head.maxX, y: head.maxY + 2), controlPoint2: CGPoint(x: k.maxX, y: k.minY))
+        path.addLine(to: CGPoint(x: k.maxX, y: k.maxY - 9))
+        path.addQuadCurve(to: CGPoint(x: k.maxX - 9, y: k.maxY), controlPoint: CGPoint(x: k.maxX, y: k.maxY))
+        path.addLine(to: CGPoint(x: k.minX + 9, y: k.maxY))
+        path.addQuadCurve(to: CGPoint(x: k.minX, y: k.maxY - 9), controlPoint: CGPoint(x: k.minX, y: k.maxY))
+        path.addLine(to: CGPoint(x: k.minX, y: k.minY + 12))
+        path.addCurve(to: CGPoint(x: head.minX, y: head.maxY - 8),
+                      controlPoint1: CGPoint(x: k.minX, y: k.minY), controlPoint2: CGPoint(x: head.minX, y: head.maxY + 2))
+        path.close()
+
+        let shape = CAShapeLayer()
+        shape.path = path.cgPath
+        shape.shadowColor = UIColor.black.cgColor
+        shape.shadowOpacity = 0.2
+        shape.shadowRadius = 6
+        shape.shadowOffset = CGSize(width: 0, height: 1)
+        layer.addSublayer(shape)
+        self.shape = shape
+
+        let title = UILabel(frame: head)
+        title.text = key.title
+        title.font = .systemFont(ofSize: 34)
+        title.textAlignment = .center
+        addSubview(title)
+        updateColor()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PopupView, _) in view.updateColor() }
+    }
+
+    private var shape: CAShapeLayer?
+    private func updateColor() { shape?.fillColor = UIColor.popup.resolvedColor(with: traitCollection).cgColor }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// 키를 직접 배치하고 터치를 처리한다. 순정 위치는 402pt 폭(iPhone 18 Pro)에서 잰 값이다.
+/// 키 소리(playInputClick)는 입력 뷰가 이 프로토콜을 채택해야 난다. 컨트롤러의 기본 입력 뷰에도 적용한다.
+extension UIInputView: @retroactive UIInputViewAudioFeedback {
+    public var enableInputClicksWhenVisible: Bool { true }
+}
+
+final class KeyboardView: UIInputView {
+    static let barHeight: CGFloat = 44
+    /// 시스템은 서드파티 키보드 아래에 지구본 줄을 따로 두어 화면이 순정보다 17pt 위에서 끝난다.
+    /// 아래 여백(순정 13pt)을 없애도 우리 화면 끝(799pt)이 순정 맨 아래 줄 끝(803pt)보다 위라서
+    /// 키는 순정보다 4pt 위에 놓인다.
+    static let height: CGFloat = 257
+
+    var onAction: ((KeyAction) -> Void)?
+    /// 키를 누르는 순간(소리·진동).
+    var onTouchDown: (() -> Void)?
+    var onCursorMove: ((Int) -> Void)?
+    var onCursorEnd: (() -> Void)?
+    var onNotice: (() -> Void)?
+    let globeButton = UIButton(type: .system)
+
+    var state = KeyboardState() {
+        didSet { if state != oldValue { rebuild() } }
+    }
+
+    private enum Mode {
+        case press          // 떼면 입력
+        case done           // 이미 처리함
+        case shift          // shift를 누르고 있음(글자로 끌 수도 있다)
+        case delete
+        case cursor(lastX: CGFloat)
+        case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
+    }
+    private struct Touch {
+        var key: Key
+        var mode: Mode
+        var location: CGPoint
+    }
+    /// 손가락 하나를 가리킨다. 시험에서는 아무 객체나 쓴다.
+    typealias TouchID = ObjectIdentifier
+
+    private var keys: [Key] = []
+    private var keyViews: [String: KeyView] = [:]
+    private var touches: [TouchID: Touch] = [:]
+    private var popups: [TouchID: PopupView] = [:]
+    private var deleteTimer: Timer?
+    private var cursorTimer: Timer?
+    private let notice = UIButton(type: .system)
+    private var noticeTimer: Timer?
+    private var builtWidth: CGFloat = 0
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 402, height: Self.height), inputViewStyle: .default)
+        isMultipleTouchEnabled = true
+        // 완전히 투명하면 확장에서 터치를 못 받는다.
+        backgroundColor = UIColor(white: 0.5, alpha: 0.001)
+        notice.isHidden = true
+        notice.titleLabel?.font = .systemFont(ofSize: 17)
+        notice.tintColor = .label
+        notice.accessibilityIdentifier = "notice"
+        notice.addAction(UIAction { [unowned self] _ in onNotice?() }, for: .touchUpInside)
+        addSubview(notice)
+        globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
+        globeButton.tintColor = .label
+        globeButton.backgroundColor = .key
+        globeButton.layer.cornerRadius = 9
+        globeButton.accessibilityIdentifier = "globe"
+        globeButton.accessibilityLabel = "다음 키보드"
+        addSubview(globeButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        notice.frame = CGRect(x: 8, y: 0, width: bounds.width - 16, height: Self.barHeight)
+        if bounds.width != builtWidth { rebuild() }
+    }
+
+    func showNotice(_ text: String?) {
+        noticeTimer?.invalidate()
+        notice.setTitle(text, for: .normal)
+        notice.isHidden = text == nil
+        guard text != nil else { return }
+        noticeTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.notice.isHidden = true }
+        }
+    }
+
+    // MARK: - 배치
+
+    private func rebuild() {
+        builtWidth = bounds.width
+        keys = makeKeys(width: bounds.width)
+        keyViews.values.forEach { $0.removeFromSuperview() }
+        keyViews = [:]
+        for key in keys {
+            let view = KeyView(key)
+            view.activate = { [unowned self] in
+                onTouchDown?()
+                onAction?(key.action)
+                if key.action == .shift { onAction?(.shiftRelease) }
+            }
+            view.isPressed = touches.values.contains { $0.key.id == key.id }
+            view.isFaded = isCursorMode
+            insertSubview(view, at: 0)
+            keyViews[key.id] = view
+        }
+        accessibilityElements = [notice] + keys.compactMap { keyViews[$0.id] } + (state.needsGlobe ? [globeButton] : [])
+    }
+
+    private func makeKeys(width: CGFloat) -> [Key] {
+        let margin: CGFloat = 6.67, gap: CGFloat = 6, height: CGFloat = 43
+        let unit = (width - margin * 2 - gap * 9) / 10
+        func y(_ row: Int) -> CGFloat { Self.barHeight + 8 + CGFloat(row) * 54 }
+        func centered(_ count: Int, _ w: CGFloat) -> CGFloat { (width - CGFloat(count) * w - CGFloat(count - 1) * gap) / 2 }
+        var keys: [Key] = []
+
+        func characters(_ row: Int, _ list: [(String, KeyAction, String, String)], width w: CGFloat, size: CGFloat) {
+            var x = centered(list.count, w)
+            for (id, action, title, label) in list {
+                keys.append(Key(id: id, action: action, frame: CGRect(x: x, y: y(row), width: w, height: height),
+                                title: title, fontSize: size, label: label))
+                x += w + gap
+            }
+        }
+
+        let sideWidth = unit + 12
+        let side = CGRect(x: margin, y: y(2), width: sideWidth, height: height)
+        let delete = Key(id: "delete", action: .backspace,
+                         frame: CGRect(x: width - margin - sideWidth - 0.33, y: y(2), width: sideWidth + 0.33, height: height),
+                         symbol: "delete.left", label: "삭제")
+
+        switch state.plane {
+        case .letters:
+            for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
+                let list = letters.map { letter -> (String, KeyAction, String, String) in
+                    let typed = state.shifted ? Character(letter.uppercased()) : letter
+                    let title = state.korean ? String(Self.jamo[typed] ?? Self.jamo[letter]!) : String(typed)
+                    return (String(letter), .letter(letter), title, title)
+                }
+                // 순정 획을 3배율 픽셀로 재서 맞춘 크기. 소문자만 크다.
+                characters(row, list, width: unit, size: state.korean || state.shifted ? 22 : 24.5)
+            }
+            keys.append(Key(id: "shift", action: .shift, frame: side,
+                            symbol: state.capsLocked ? "capslock.fill" : (state.shifted ? "shift.fill" : "shift"),
+                            label: state.capsLocked ? "대문자 고정" : "시프트"))
+        case .numbers, .symbols:
+            let isNumbers = state.plane == .numbers
+            let rows = isNumbers
+                ? [["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], ["-", "/", ":", ";", "(", ")", "₩", "&", "@", "\""]]
+                : [["[", "]", "{", "}", "#", "%", "^", "*", "+", "="], ["_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"]]
+            for (row, list) in rows.enumerated() {
+                characters(row, list.map { ($0, .symbol($0), $0, $0) }, width: unit, size: 22)
+            }
+            let punctuation = [".", ",", "?", "!", "'"]
+            characters(2, punctuation.map { ($0, .symbol($0), $0, $0) }, width: unit + 16, size: 22)
+            keys.append(Key(id: "symbols", action: isNumbers ? .symbols : .numbers, frame: side,
+                            title: isNumbers ? "#+=" : "123", fontSize: isNumbers ? 14 : 18,
+                            label: isNumbers ? "기호" : "숫자"))
+        }
+        keys.append(delete)
+
+        // 맨 아래 줄: 123 · (지구본) · 한/영 · space · return
+        let edge = (width * 92.67 / 402).rounded(.toNearestOrAwayFromZero)
+        let small = (edge - gap) / 2
+        func bottom(_ x: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: y(3), width: w, height: height) }
+        let toLetters = state.plane != .letters
+        keys.append(Key(id: "numbers", action: toLetters ? .letters : .numbers, frame: bottom(margin, small),
+                        title: toLetters ? (state.korean ? "한글" : "ABC") : "123", fontSize: toLetters ? 14 : 18,
+                        label: toLetters ? "문자" : "숫자"))
+        keys.append(Key(id: "language", action: .language, frame: bottom(margin + small + gap, small),
+                        title: "한/영", fontSize: 14, label: "한영 전환"))
+        var spaceX = margin + edge + gap
+        globeButton.isHidden = !state.needsGlobe
+        if state.needsGlobe {
+            globeButton.frame = bottom(spaceX, small)
+            spaceX += small + gap
+        }
+        let returnX = width - margin - edge
+        keys.append(Key(id: "space", action: .space, frame: bottom(spaceX, returnX - gap - spaceX),
+                        title: "", label: "스페이스", mark: state.korean ? "한" : "A"))
+        let returnTitle = Self.returnTitle(state.returnType)
+        keys.append(Key(id: "return", action: .newline, frame: bottom(returnX, edge),
+                        title: returnTitle ?? "", symbol: returnTitle == nil ? "return.left" : nil, fontSize: 16,
+                        label: returnTitle ?? "줄바꿈", prominent: returnTitle != nil))
+        return keys
+    }
+
+    private static let jamo: [Character: Character] = [
+        "q": "ㅂ", "w": "ㅈ", "e": "ㄷ", "r": "ㄱ", "t": "ㅅ", "y": "ㅛ", "u": "ㅕ", "i": "ㅑ", "o": "ㅐ", "p": "ㅔ",
+        "a": "ㅁ", "s": "ㄴ", "d": "ㅇ", "f": "ㄹ", "g": "ㅎ", "h": "ㅗ", "j": "ㅓ", "k": "ㅏ", "l": "ㅣ",
+        "z": "ㅋ", "x": "ㅌ", "c": "ㅊ", "v": "ㅍ", "b": "ㅠ", "n": "ㅜ", "m": "ㅡ",
+        "Q": "ㅃ", "W": "ㅉ", "E": "ㄸ", "R": "ㄲ", "T": "ㅆ", "O": "ㅒ", "P": "ㅖ",
+    ]
+
+    private static func returnTitle(_ type: UIReturnKeyType) -> String? {
+        switch type {
+        case .go: "이동"
+        case .search, .google, .yahoo: "검색"
+        case .send: "보내기"
+        case .next: "다음"
+        case .done: "완료"
+        case .join: "연결"
+        case .route: "경로"
+        case .continue: "계속"
+        case .emergencyCall: "긴급"
+        default: nil
+        }
+    }
+
+    // MARK: - 터치
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard self.point(inside: point, with: event) else { return nil }
+        if point.y < Self.barHeight { return notice.isHidden ? self : notice }
+        if state.needsGlobe, globeButton.frame.insetBy(dx: -3, dy: -5).contains(point) { return globeButton }
+        return self
+    }
+
+    /// 빈틈은 가장 가까운 키가 받는다.
+    private func key(at point: CGPoint) -> Key? {
+        guard point.y >= Self.barHeight else { return nil }
+        func distance(_ r: CGRect) -> CGFloat {
+            hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
+        }
+        return keys.min { distance($0.frame) < distance($1.frame) }
+    }
+
+    private var isCursorMode: Bool {
+        touches.values.contains { if case .cursor = $0.mode { true } else { false } }
+    }
+
+    override func touchesBegan(_ began: Set<UITouch>, with event: UIEvent?) {
+        for touch in began { touchDown(TouchID(touch), at: touch.location(in: self)) }
+    }
+
+    override func touchesMoved(_ moved: Set<UITouch>, with event: UIEvent?) {
+        for touch in moved { touchMove(TouchID(touch), to: touch.location(in: self)) }
+    }
+
+    override func touchesEnded(_ ended: Set<UITouch>, with event: UIEvent?) {
+        for touch in ended { touchUp(TouchID(touch)) }
+    }
+
+    override func touchesCancelled(_ cancelled: Set<UITouch>, with event: UIEvent?) {
+        for touch in cancelled { touchUp(TouchID(touch), cancelled: true) }
+    }
+
+    /// 앞 손가락이 아직 누르고 있는 글자를 지금 입력한다.
+    private func commitPending() {
+        for (id, held) in touches {
+            if case .press = held.mode { commit(id) }
+        }
+    }
+
+    func touchDown(_ id: TouchID, at point: CGPoint) {
+        if isCursorMode { return }
+        // 앞 키를 누른 채 다음 키를 누르면 앞 키를 바로 입력한다.
+        commitPending()
+        guard let key = key(at: point) else { return }
+        onTouchDown?()
+        var mode = Mode.press
+        switch key.action {
+        case .backspace:
+            mode = .delete
+            startDeleting()
+        case .shift:
+            mode = .shift
+        case .numbers, .symbols, .letters:
+            mode = .peek(from: state.plane, start: key.id)
+        case .space:
+            startCursorTimer(id)
+        default:
+            break
+        }
+        touches[id] = Touch(key: key, mode: mode, location: point)
+        press(id, key)
+        switch key.action {
+        case .backspace, .shift, .numbers, .symbols, .letters: onAction?(key.action)
+        default: break
+        }
+    }
+
+    func touchMove(_ id: TouchID, to point: CGPoint) {
+        guard var held = touches[id] else { return }
+        held.location = point
+        touches[id] = held
+        switch held.mode {
+        case .cursor(let lastX):
+            let steps = Int((point.x - lastX) / 9)
+            if steps != 0 {
+                held.mode = .cursor(lastX: lastX + CGFloat(steps) * 9)
+                touches[id] = held
+                onCursorMove?(steps)
+            }
+        case .press, .peek, .shift:
+            // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
+            guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
+            release(id, held.key)
+            held.key = key
+            touches[id] = held
+            press(id, key)
+        case .done, .delete:
+            break
+        }
+    }
+
+    func touchUp(_ id: TouchID, cancelled: Bool = false) {
+        guard let held = touches[id] else { return }
+        switch held.mode {
+        case .press:
+            if cancelled { break }
+            commit(id)
+        case .shift:
+            // shift를 떼기 전에 누른 글자는 대문자다.
+            commitPending()
+            // shift에서 글자로 끌어다 떼면 그 글자 하나만 대문자로.
+            if !cancelled, case .letter = held.key.action { onAction?(held.key.action) }
+            onAction?(.shiftRelease)
+        case .delete:
+            deleteTimer?.invalidate()
+        case .cursor:
+            keyViews.values.forEach { $0.isFaded = false }
+            onCursorEnd?()
+        case .peek(let from, let start):
+            // 끌어서 글자 위에서 떼면 넣고 원래 판으로 돌아온다.
+            if !cancelled, held.key.id != start, held.key.showsPopup {
+                onAction?(held.key.action)
+                onAction?(from == .letters ? .letters : (from == .numbers ? .numbers : .symbols))
+            }
+        case .done:
+            break
+        }
+        cursorTimer?.invalidate()
+        release(id, held.key)
+        touches[id] = nil
+    }
+
+    private func commit(_ id: TouchID) {
+        guard var held = touches[id] else { return }
+        held.mode = .done
+        touches[id] = held
+        cursorTimer?.invalidate()
+        release(id, held.key)
+        onAction?(held.key.action)
+    }
+
+    private func press(_ id: TouchID, _ key: Key) {
+        keyViews[key.id]?.isPressed = true
+        if key.showsPopup {
+            let popup = PopupView(key: key, in: bounds.width)
+            addSubview(popup)
+            popups[id] = popup
+        }
+    }
+
+    private func release(_ id: TouchID, _ key: Key) {
+        keyViews[key.id]?.isPressed = false
+        popups.removeValue(forKey: id)?.removeFromSuperview()
+    }
+
+    private func startDeleting() {
+        deleteTimer?.invalidate()
+        var count = 0
+        // 0.5초 뒤부터 반복하고 점점 빨라진다.
+        deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                count += 1
+                let interval = count < 30 ? 2 : 1
+                if count >= 10, count % interval == 0 { self?.onAction?(.backspace) }
+            }
+        }
+    }
+
+    private func startCursorTimer(_ id: TouchID) {
+        cursorTimer?.invalidate()
+        cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, var held = self.touches[id], case .press = held.mode else { return }
+                held.mode = .cursor(lastX: held.location.x)
+                self.touches[id] = held
+                self.keyViews.values.forEach { $0.isFaded = true }
+            }
+        }
+    }
+}

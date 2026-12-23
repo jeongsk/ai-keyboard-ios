@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+DerivedData/
+__pycache__/
+tools/bench/.build/

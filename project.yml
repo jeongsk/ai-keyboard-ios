@@ -1,0 +1,100 @@
+name: AIKeyboard
+options:
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  KeyboardCore:
+    path: Packages/KeyboardCore
+  LanguageDetector:
+    path: Packages/LanguageDetector
+targets:
+  AIKeyboard:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: AI 키보드
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ko
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    entitlements:
+      path: App/AIKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.anpigon.aikeyboard]
+    dependencies:
+      - target: Keyboard
+  Keyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, App/SharedSettings.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.keyboard
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: AI 키보드
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ko
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            RequestsOpenAccess: true
+            IsASCIICapable: true
+            PrimaryLanguage: ko-KR
+            PrefersRightToLeft: false
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.anpigon.aikeyboard]
+    dependencies:
+      - package: KeyboardCore
+      - package: LanguageDetector
+  AIKeyboardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        excludes: [Unit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AIKeyboard
+    dependencies:
+      - target: AIKeyboard
+  AIKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [UITests/Unit, Keyboard/KeyboardView.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.unittests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: AIKeyboard
+schemes:
+  AIKeyboard:
+    build:
+      targets:
+        AIKeyboard: all
+    test:
+      targets: [AIKeyboardTests, AIKeyboardUITests]

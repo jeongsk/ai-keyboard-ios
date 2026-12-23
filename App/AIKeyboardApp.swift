@@ -1,0 +1,89 @@
+import SwiftUI
+
+@main
+struct AIKeyboardApp: App {
+    var body: some Scene {
+        WindowGroup {
+            // 시험용 입력 칸 화면. launch argument로만 보인다.
+            if ProcessInfo.processInfo.arguments.contains("-fields") {
+                FieldsView()
+            } else {
+                ContentView()
+            }
+        }
+    }
+}
+
+struct ContentView: View {
+    @AppStorage(SharedSettings.autoConvertKey, store: SharedSettings.defaults) private var autoConvert = true
+    @AppStorage(SharedSettings.hapticsKey, store: SharedSettings.defaults) private var haptics = true
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var exceptions = SharedSettings.exceptions
+    @State private var sample = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("써 보기") {
+                    TextField("여기에 입력해 보세요", text: $sample, axis: .vertical)
+                        .lineLimit(3...6)
+                        .accessibilityIdentifier("sample")
+                    Button("지우기") { sample = "" }
+                        .accessibilityIdentifier("clearSample")
+                }
+                Section {
+                    Button("설정 열기") {
+                        openURL(URL(string: UIApplication.openSettingsURLString)!)
+                    }
+                } header: {
+                    Text("켜는 방법")
+                } footer: {
+                    Text("설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가에서 ‘AI 키보드’를 고릅니다. 진동과 예외 단어 저장에는 ‘전체 접근 허용’이 필요합니다. 입력할 때 지구본 키를 길게 눌러 AI 키보드로 바꿉니다.")
+                }
+                Section {
+                    Toggle("한/영 자동 변환", isOn: $autoConvert)
+                    Toggle("키 진동", isOn: $haptics)
+                }
+                Section {
+                    if exceptions.isEmpty {
+                        Text("없음").foregroundStyle(.secondary)
+                    }
+                    ForEach(exceptions, id: \.self) { Text($0) }
+                        .onDelete { offsets in
+                            exceptions.remove(atOffsets: offsets)
+                            SharedSettings.exceptions = exceptions
+                        }
+                } header: {
+                    Text("예외 단어")
+                } footer: {
+                    Text("자동 변환을 되돌린 단어입니다. 다시 바꾸지 않습니다. 왼쪽으로 밀어 지웁니다.")
+                }
+            }
+            .navigationTitle("AI 키보드")
+            .scrollDismissesKeyboard(.interactively)
+            // 키보드에서 되돌린 단어는 다시 읽어야 보인다.
+            .refreshable { exceptions = SharedSettings.exceptions }
+            .onChange(of: sample) { exceptions = SharedSettings.exceptions }
+            .onChange(of: scenePhase) { exceptions = SharedSettings.exceptions }
+        }
+    }
+}
+
+private struct FieldsView: View {
+    @State private var url = ""
+    @State private var email = ""
+    @State private var number = ""
+    @State private var search = ""
+    @State private var message = ""
+
+    var body: some View {
+        Form {
+            TextField("URL", text: $url).keyboardType(.URL).accessibilityIdentifier("url")
+            TextField("이메일", text: $email).keyboardType(.emailAddress).accessibilityIdentifier("email")
+            TextField("숫자", text: $number).keyboardType(.numberPad).accessibilityIdentifier("number")
+            TextField("검색", text: $search).submitLabel(.search).accessibilityIdentifier("search")
+            TextField("전송", text: $message).submitLabel(.send).accessibilityIdentifier("send")
+        }
+    }
+}

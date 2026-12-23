@@ -1,0 +1,110 @@
+/// 두벌식 조합. 낱자는 친 QWERTY 글자로 들고 있어서, 조합 결과와 친 키가 항상 함께 움직인다.
+/// 대문자(shift)는 R E Q T W O P 만 의미가 있고 나머지는 소문자와 같다.
+public enum Dubeolsik {
+    static let consonants: [Character: Character] = [
+        "r": "ㄱ", "R": "ㄲ", "s": "ㄴ", "e": "ㄷ", "E": "ㄸ", "f": "ㄹ", "a": "ㅁ",
+        "q": "ㅂ", "Q": "ㅃ", "t": "ㅅ", "T": "ㅆ", "d": "ㅇ", "w": "ㅈ", "W": "ㅉ",
+        "c": "ㅊ", "z": "ㅋ", "x": "ㅌ", "v": "ㅍ", "g": "ㅎ",
+    ]
+    static let vowels: [Character: Character] = [
+        "k": "ㅏ", "o": "ㅐ", "i": "ㅑ", "O": "ㅒ", "j": "ㅓ", "p": "ㅔ", "u": "ㅕ",
+        "P": "ㅖ", "h": "ㅗ", "y": "ㅛ", "n": "ㅜ", "b": "ㅠ", "m": "ㅡ", "l": "ㅣ",
+    ]
+
+    /// shift가 뜻이 없는 대문자는 소문자로 바꾼다. 두벌식 글자가 아니면 nil.
+    public static func normalize(_ key: Character) -> Character? {
+        if consonants[key] != nil || vowels[key] != nil { return key }
+        guard let lower = key.lowercased().first,
+              consonants[lower] != nil || vowels[lower] != nil else { return nil }
+        return lower
+    }
+
+    /// 키 자리에 보이는 낱자.
+    public static func jamo(for key: Character) -> Character? {
+        normalize(key).flatMap { consonants[$0] ?? vowels[$0] }
+    }
+}
+
+/// 조합 중인 글자 하나.
+struct Syllable {
+    private static let choList = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ")
+    private static let jungList = Array("ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ")
+    private static let jongList = Array("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ")
+    private static let compoundVowels: [String: Character] = [
+        "ㅗㅏ": "ㅘ", "ㅗㅐ": "ㅙ", "ㅗㅣ": "ㅚ", "ㅜㅓ": "ㅝ", "ㅜㅔ": "ㅞ", "ㅜㅣ": "ㅟ", "ㅡㅣ": "ㅢ",
+    ]
+    private static let compoundFinals: [String: Character] = [
+        "ㄱㅅ": "ㄳ", "ㄴㅈ": "ㄵ", "ㄴㅎ": "ㄶ", "ㄹㄱ": "ㄺ", "ㄹㅁ": "ㄻ", "ㄹㅂ": "ㄼ",
+        "ㄹㅅ": "ㄽ", "ㄹㅌ": "ㄾ", "ㄹㅍ": "ㄿ", "ㄹㅎ": "ㅀ", "ㅂㅅ": "ㅄ",
+    ]
+
+    var cho: Character?
+    var jung: [Character] = []
+    var jong: [Character] = []
+
+    var isEmpty: Bool { cho == nil && jung.isEmpty }
+    var keys: String { String((cho.map { [$0] } ?? []) + jung + jong) }
+
+    var text: String {
+        let lead = cho.flatMap { Dubeolsik.consonants[$0] }
+        let vowel = Self.vowel(jung)
+        guard let lead, let vowel else { return (lead ?? vowel).map { String($0) } ?? "" }
+        let final = Self.final(jong).flatMap { Self.jongList.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        let index = (Self.choList.firstIndex(of: lead)! * 21 + Self.jungList.firstIndex(of: vowel)!) * 28 + final
+        return String(Unicode.Scalar(UInt32(0xAC00 + index))!)
+    }
+
+    private static func vowel(_ keys: [Character]) -> Character? {
+        let jamo = keys.compactMap { Dubeolsik.vowels[$0] }
+        return jamo.count == 2 ? compoundVowels[String(jamo)] : jamo.first
+    }
+
+    private static func final(_ keys: [Character]) -> Character? {
+        let jamo = keys.compactMap { Dubeolsik.consonants[$0] }
+        return jamo.count == 2 ? compoundFinals[String(jamo)] : jamo.first
+    }
+
+    /// 정규화된 키 하나를 더한다. 글자가 넘어가면 완성된 앞 글자를 돌려준다.
+    mutating func input(_ key: Character) -> Syllable? {
+        if Dubeolsik.vowels[key] != nil {
+            if let last = jong.last {
+                // 받침 이동: 각 + ㅏ → 가가
+                let finished = Syllable(cho: cho, jung: jung, jong: jong.dropLast())
+                self = Syllable(cho: last, jung: [key])
+                return finished
+            }
+            if jung.isEmpty || (jung.count == 1 && Self.vowel(jung + [key]) != nil) {
+                jung.append(key)
+                return nil
+            }
+            return advance(to: Syllable(jung: [key]))
+        }
+        if isEmpty {
+            cho = key
+            return nil
+        }
+        if cho != nil, !jung.isEmpty {
+            let canBeFinal = jong.isEmpty
+                ? Self.final([key]).map { Self.jongList.contains($0) } ?? false
+                : jong.count == 1 && Self.final(jong + [key]) != nil
+            if canBeFinal {
+                jong.append(key)
+                return nil
+            }
+        }
+        return advance(to: Syllable(cho: key))
+    }
+
+    private mutating func advance(to next: Syllable) -> Syllable {
+        let finished = self
+        self = next
+        return finished
+    }
+
+    /// 낱자 하나를 지운다.
+    mutating func deleteLast() {
+        if !jong.isEmpty { jong.removeLast() }
+        else if !jung.isEmpty { jung.removeLast() }
+        else { cho = nil }
+    }
+}
