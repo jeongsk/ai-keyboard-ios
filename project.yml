@@ -98,6 +98,7 @@ targets:
       - path: Keyboard/LanguageMenu.swift
       - path: Keyboard/QuickSettingsPanel.swift
       - path: Keyboard/EmojiPanel.swift
+      - path: Keyboard/SlideGesture.swift
       - path: Keyboard/AIPanel.swift
         optional: true
     settings:

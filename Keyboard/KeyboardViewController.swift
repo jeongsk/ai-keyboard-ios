@@ -31,6 +31,12 @@ final class KeyboardViewController: UIInputViewController {
     /// 텍스트 대치와 연락처 이름. 메모리에만 둔다.
     private var lexiconWords: [String] = []
     private var lexiconShortcuts: [String: String] = [:]
+    /// 슬라이드 입력을 켰을 때만 읽는다.
+    private var slideEngine: SlideEngine?
+    private var loadingSlide = false
+    /// 방금 넣은 슬라이드 단어와 다른 후보.
+    private var slideWords: [String] = []
+    private var slideFailed = false
     /// 방금 바꾼 것을 되돌리는 칸을 보여 주는 동안.
     private var showsUndo = false
     private var lineArmed = false
@@ -72,6 +78,7 @@ final class KeyboardViewController: UIInputViewController {
             update()
         }
         keyboard.onBar = { [unowned self] in tapBar($0) }
+        keyboard.onSlide = { [unowned self] in handleSlide($0) }
         keyboard.onAI = { [unowned self] in handleAI($0) }
         keyboard.canSwipeDelete = { [unowned self] in session.canSwipeDelete }
         keyboard.onLineArm = { [unowned self] armed in
@@ -117,6 +124,7 @@ final class KeyboardViewController: UIInputViewController {
         refreshHaptics()
         fieldType = nil
         session.reset()
+        slideFailed = false
         // 앱에서 고친 사전은 다음에 뜰 때 반영한다.
         userDictionary = SharedSettings.userStore.dictionary
         learned = SharedSettings.learning ? SharedSettings.userStore.learned : [:]
@@ -225,6 +233,8 @@ final class KeyboardViewController: UIInputViewController {
         // 주소·이메일·숫자 칸은 추천, 교정, 학습을 모두 끈다.
         let correctable = !plain && proxy.autocorrectionType != .no
         keyboard.spaceSwipeEnabled = SharedSettings.spaceSwipe
+        if SharedSettings.slideTyping { loadSlideEngine() } else { slideEngine = nil }
+        keyboard.slideEnabled = slideEngine != nil && !plain
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
@@ -277,6 +287,7 @@ final class KeyboardViewController: UIInputViewController {
         if keyboard.ai == .menu || keyboard.ai == .tones {
             keyboard.ai = .button
         }
+        slideFailed = false
         var state = keyboard.state
         var converts = false
         switch action {
@@ -331,6 +342,43 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.state = state
         if converts, session.lastConversion != nil { offerUndo() }
         update(applyingCapitalization: action != .shift)
+    }
+
+    // MARK: - 슬라이드 입력
+
+    private func loadSlideEngine() {
+        guard slideEngine == nil, !loadingSlide else { return }
+        loadingSlide = true
+        Task { [weak self] in
+            let engine = await Task.detached(priority: .utility, operation: { try? SlideEngine() }).value
+            guard let self else { return }
+            loadingSlide = false
+            guard let engine, SharedSettings.slideTyping else { return }
+            slideEngine = engine
+            keyboard.slideEnabled = !isPlainField
+        }
+    }
+
+    /// 바로 이어 친 키가 앞서지 않도록 그 자리에서 고른다(Mac에서 한 단어에 수 ms).
+    private func handleSlide(_ path: SlidePath) {
+        guard let slideEngine else { return }
+        if keyboard.ai == .menu || keyboard.ai == .tones { keyboard.ai = .button }
+        let words = slideEngine.words(for: path, korean: keyboard.state.korean, previousWord: session.slidePreviousWord,
+                                      userWords: userDictionary.words + lexiconWords,
+                                      learned: SharedSettings.learning ? learned : [:])
+        slideFailed = words.isEmpty
+        if let best = words.first {
+            let locked = shift.mode == .locked
+            let upper = !keyboard.state.korean && shift.isUppercase
+            let cased = { (word: String) in
+                !upper ? word : locked ? word.uppercased() : word.prefix(1).uppercased() + word.dropFirst()
+            }
+            slideWords = words.map(cased)
+            session.insertSlide(cased(best))
+            shift.didTypeLetter()
+            showsUndo = false
+        }
+        update()
     }
 
     /// shift 표시와 알림 줄을 지금 상태에 맞춘다.
@@ -496,6 +544,10 @@ final class KeyboardViewController: UIInputViewController {
         // 우선순위: 한 줄 지우기 안내 > AI 되돌리기 > 줄 지우기 되돌리기 > 변환 되돌리기.
         if let lineItem, lineItem.style == .message {
             items = [lineItem]
+        } else if slideFailed {
+            items = [BarItem(text: "단어를 찾지 못했어요", style: .message)]
+        } else if let word = session.slideWord {
+            items = slideWords.filter { $0 != word }.prefix(3).map { BarItem(text: $0) }
         } else if let rewriteItem {
             items = [rewriteItem] + shown.prefix(2).map { BarItem(text: $0) }
         } else if let lineItem {
@@ -547,7 +599,9 @@ final class KeyboardViewController: UIInputViewController {
             }
         case .message: return
         case .typed: session.keepTyped()
-        case .normal, .replacement: session.accept(item.text)
+        case .normal, .replacement:
+            // 슬라이드 뒤의 후보는 덧붙이지 않고 방금 넣은 단어와 바꾼다.
+            if session.slideWord != nil { session.replaceSlide(with: item.text) } else { session.accept(item.text) }
         }
         candidates = []
         requested = nil

@@ -29,6 +29,8 @@ english_words.txt는 https://github.com/nyttastudio/araso 커밋 5cee732의 것.
     python3 tools/split.py /tmp/sg-data /tmp/sg-split
     cd tools/measure && swift build -c release
     .build/release/measure clean|typo|complete /tmp/sg-split/eval_ko.txt ko
+    .build/release/slide /tmp/sg-split/eval_ko.txt ko 8000   # 슬라이드 입력(합성 경로). 무게는 tune으로 골랐다
+    .build/release/slide /tmp/sg-split/eval_en.txt en 8000
     .build/release/measure speed /tmp/sg-split/eval_ko.txt /tmp/sg-split/eval_en.txt [user]
     .build/release/measure demo ../sentences.txt
     .build/release/measure cross <ko5000.tsv> <en5000.txt>   # LanguageDetector의 Fixtures
