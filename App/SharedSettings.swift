@@ -1,6 +1,7 @@
 import AIText
 import Foundation
 import KeyboardCore
+import UIKit
 
 /// AI 엔진 종류.
 enum AIEngine: String, CaseIterable {
@@ -14,6 +15,27 @@ enum AIEngine: String, CaseIterable {
     }
 }
 
+/// 키 진동 세기.
+enum HapticStrength: Int, CaseIterable {
+    case weak, medium, strong
+
+    var title: String {
+        switch self {
+        case .weak: "약하게"
+        case .medium: "보통"
+        case .strong: "강하게"
+        }
+    }
+
+    var style: UIImpactFeedbackGenerator.FeedbackStyle {
+        switch self {
+        case .weak: .light
+        case .medium: .medium
+        case .strong: .heavy
+        }
+    }
+}
+
 /// 앱과 키보드가 App Group으로 나눠 쓰는 값.
 enum SharedSettings {
     private static let group = "group.com.anpigon.aikeyboard"
@@ -21,6 +43,7 @@ enum SharedSettings {
 
     static let autoConvertKey = "autoConvert"
     static let hapticsKey = "haptics"
+    static let hapticStrengthKey = "hapticStrength"
     static let exceptionsKey = "exceptions"
     static let autoCorrectKey = "autoCorrect"
     static let suggestionsKey = "suggestions"
@@ -37,6 +60,9 @@ enum SharedSettings {
 
     static var autoConvert: Bool { flag(autoConvertKey, default: true) }
     static var haptics: Bool { flag(hapticsKey, default: true) }
+    static var hapticStrength: HapticStrength {
+        (defaults.object(forKey: hapticStrengthKey) as? Int).flatMap(HapticStrength.init) ?? .medium
+    }
     static var autoCorrect: Bool { flag(autoCorrectKey, default: true) }
     static var suggestions: Bool { flag(suggestionsKey, default: true) }
     /// 스페이스를 옆으로 밀어 한/영 전환. 기본 켜짐.

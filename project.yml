@@ -95,6 +95,9 @@ targets:
     sources:
       - path: UITests/Unit
       - path: Keyboard/KeyboardView.swift
+      - path: Keyboard/LanguageMenu.swift
+      - path: Keyboard/QuickSettingsPanel.swift
+      - path: Keyboard/EmojiPanel.swift
       - path: Keyboard/AIPanel.swift
         optional: true
     settings:

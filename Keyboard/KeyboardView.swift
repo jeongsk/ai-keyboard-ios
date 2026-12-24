@@ -122,7 +122,8 @@ private struct Key {
     }
 }
 
-private extension UIColor {
+// 키보드의 다른 패널도 같은 색을 쓴다.
+extension UIColor {
     static func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
@@ -305,6 +306,10 @@ final class KeyboardView: UIInputView {
     var onLineArm: ((Bool) -> Void)?
     /// 스페이스 밀기 준비 상태가 바뀌었다.
     var onSpaceArm: ((Bool) -> Void)?
+    /// 한/영 키를 길게 눌러 뜬 메뉴에서 골랐다.
+    var onMenu: ((KeyboardMenuItem) -> Void)?
+    /// 메뉴가 뜨거나 강조한 항목이 바뀌었다(진동).
+    var onMenuFeedback: (() -> Void)?
     /// 스페이스를 옆으로 밀어 한/영 전환. 끄면 예전과 같다.
     var spaceSwipeEnabled = true
     static let swipeStart: CGFloat = 10
@@ -326,6 +331,24 @@ final class KeyboardView: UIInputView {
             updateAccessibility()
         }
     }
+
+    /// 추천 줄까지 키보드 전체를 덮는 화면(이모지, 빠른 설정). nil이면 자판을 보여 준다.
+    var cover: UIView? {
+        didSet {
+            guard cover !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let cover {
+                cancelKeyTouches()
+                addSubview(cover)
+            }
+            updateKeyVisibility()
+            layoutAI()
+            updateAccessibility()
+            UIAccessibility.post(notification: .screenChanged, argument: cover)
+        }
+    }
+
+    private var isCovered: Bool { cover != nil || ai.coversKeyboard }
 
     private enum Mode {
         case press          // 떼면 입력
@@ -352,6 +375,12 @@ final class KeyboardView: UIInputView {
     /// 반복 삭제가 시작되면 밀기로 바뀌지 않는다.
     private var isRepeating = false
     private var cursorTimer: Timer?
+    private var menuTimer: Timer?
+    private var menu: LanguageMenu?
+    /// 메뉴를 고르고 있는 손가락. 메뉴를 띄운 채 손을 떼면 nil이다.
+    private var menuTouch: TouchID?
+    /// 그 손가락이 아직 한/영 키 위에 있는지.
+    private var menuTouchOnKey = false
     private let bar = SuggestionBar()
     private let aiPanel = AIPanel()
     private var showsSuggestionBar = false
@@ -389,7 +418,9 @@ final class KeyboardView: UIInputView {
         bar.frame = ai == .button
             ? CGRect(x: 40, y: 0, width: max(0, bounds.width - 40), height: Self.barHeight)
             : CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
-        bar.isHidden = !showsSuggestionBar || ai.hidesSuggestionBar
+        bar.isHidden = !showsSuggestionBar || ai.hidesSuggestionBar || cover != nil
+        aiPanel.isHidden = cover != nil
+        cover?.frame = bounds
     }
 
     /// 추천 줄. 키 배치(state)와 따로 바뀌어 키를 다시 만들지 않는다. nil이면 줄을 비운다.
@@ -401,6 +432,14 @@ final class KeyboardView: UIInputView {
     }
 
     private func updateAccessibility() {
+        if let cover {
+            accessibilityElements = [cover]
+            return
+        }
+        if let menu {
+            accessibilityElements = menu.accessibilityItems
+            return
+        }
         var elements: [Any] = aiPanel.accessibilityItems
         if !ai.coversKeyboard {
             elements += (bar.isHidden ? [] : bar.buttons.filter { !$0.isHidden })
@@ -424,6 +463,14 @@ final class KeyboardView: UIInputView {
                 onAction?(key.action)
                 if key.action == .shift { onAction?(.shiftRelease) }
             }
+            if key.action == .language {
+                view.accessibilityCustomActions = KeyboardMenuItem.allCases.map { item in
+                    UIAccessibilityCustomAction(name: item.title) { [weak self] _ in
+                        self?.onMenu?(item)
+                        return true
+                    }
+                }
+            }
             view.isPressed = touches.values.contains { $0.key.id == key.id }
             view.isFaded = isCursorMode
             insertSubview(view, at: 0)
@@ -439,7 +486,7 @@ final class KeyboardView: UIInputView {
 
     /// 패널이 자판을 덮으면 키와 지구본을 숨겨 아래 자판이 비쳐 보이지 않게 한다.
     private func updateKeyVisibility() {
-        let covered = ai.coversKeyboard
+        let covered = isCovered
         for view in keyViews.values { view.isHidden = covered }
         globeButton.isHidden = covered || !state.needsGlobe
     }
@@ -510,7 +557,7 @@ final class KeyboardView: UIInputView {
                             title: "한/영", fontSize: 14, label: "한영 전환"))
         }
         var spaceX = margin + edge + gap
-        globeButton.isHidden = ai.coversKeyboard || !state.needsGlobe
+        globeButton.isHidden = isCovered || !state.needsGlobe
         if state.needsGlobe {
             globeButton.frame = bottom(spaceX, small)
             spaceX += small + gap
@@ -551,6 +598,9 @@ final class KeyboardView: UIInputView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard self.point(inside: point, with: event) else { return nil }
+        if let cover { return cover.hitTest(convert(point, to: cover), with: event) ?? self }
+        // 메뉴가 떠 있으면 추천 줄과 지구본을 눌러도 메뉴부터 닫는다.
+        if menu != nil { return self }
         if let hit = aiPanel.hitTest(convert(point, to: aiPanel), with: event) { return hit }
         if ai.coversKeyboard { return self }
         if point.y < Self.barHeight {
@@ -627,8 +677,18 @@ final class KeyboardView: UIInputView {
     }
 
     func touchDown(_ id: TouchID, at point: CGPoint) {
-        guard !ai.coversKeyboard else { return }
+        guard !isCovered else { return }
         if isCursorMode { return }
+        if let menu {
+            // 메뉴 밖을 누르면 닫기만 하고 글자는 넣지 않는다.
+            guard menuTouch == nil else { return closeMenu() }
+            menu.highlight(at: point)
+            guard menu.highlighted != nil else { return closeMenu() }
+            menuTouch = id
+            menuTouchOnKey = false
+            onMenuFeedback?()
+            return
+        }
         // 앞 키를 누른 채 다음 키를 누르면 앞 키를 바로 입력한다.
         commitPending()
         // 밀던 중에 다른 키를 누르면 밀기는 취소한다.
@@ -649,6 +709,8 @@ final class KeyboardView: UIInputView {
         case .space:
             if spaceSwipeEnabled { mode = .space(start: point, armed: false, wasArmed: false) }
             startCursorTimer(id)
+        case .language:
+            startMenuTimer(id)
         default:
             break
         }
@@ -662,6 +724,11 @@ final class KeyboardView: UIInputView {
     }
 
     func touchMove(_ id: TouchID, to point: CGPoint) {
+        if id == menuTouch {
+            menuTouchOnKey = key(at: point)?.action == .language
+            if menu?.highlight(at: point) == true { onMenuFeedback?() }
+            return
+        }
         guard var held = touches[id] else { return }
         held.location = point
         touches[id] = held
@@ -676,6 +743,7 @@ final class KeyboardView: UIInputView {
         case .press, .peek, .shift:
             // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
             guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
+            if held.key.action == .language { menuTimer?.invalidate() }
             release(id, held.key)
             held.key = key
             touches[id] = held
@@ -708,6 +776,14 @@ final class KeyboardView: UIInputView {
     }
 
     func touchUp(_ id: TouchID, cancelled: Bool = false) {
+        if id == menuTouch {
+            menuTouch = nil
+            let item = menu?.highlighted
+            if !cancelled, item == nil, menuTouchOnKey { return } // 키 위에서 떼면 메뉴를 남긴다.
+            closeMenu()
+            if !cancelled, let item { onMenu?(item) }
+            return
+        }
         guard var held = touches[id] else { return }
         switch held.mode {
         case .press:
@@ -762,6 +838,43 @@ final class KeyboardView: UIInputView {
         onAction?(held.key.action)
     }
 
+    // MARK: - 한/영 키 메뉴
+
+    private func startMenuTimer(_ id: TouchID) {
+        menuTimer?.invalidate()
+        menuTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openMenu(id) }
+        }
+    }
+
+    private func openMenu(_ id: TouchID) {
+        // 이미 입력했거나 다른 키로 끌고 갔으면 띄우지 않는다.
+        guard let held = touches[id], case .press = held.mode, held.key.action == .language else { return }
+        touches[id] = nil
+        release(id, held.key)
+        let menu = LanguageMenu(above: held.key.frame, in: bounds.width)
+        menu.onSelect = { [weak self] item in
+            self?.closeMenu()
+            self?.onMenu?(item)
+        }
+        addSubview(menu)
+        self.menu = menu
+        menuTouch = id
+        menuTouchOnKey = true
+        updateAccessibility()
+        onMenuFeedback?()
+        UIAccessibility.post(notification: .screenChanged, argument: menu.accessibilityItems.first)
+    }
+
+    func closeMenu() {
+        menuTimer?.invalidate()
+        menuTouch = nil
+        guard let menu else { return }
+        menu.removeFromSuperview()
+        self.menu = nil
+        updateAccessibility()
+    }
+
     private func press(_ id: TouchID, _ key: Key) {
         keyViews[key.id]?.isPressed = true
         if key.showsPopup {
@@ -778,6 +891,7 @@ final class KeyboardView: UIInputView {
 
     /// 패널을 열면 진행 중이던 키 입력과 반복 삭제를 멈춘다.
     private func cancelKeyTouches() {
+        closeMenu()
         deleteTimer?.invalidate()
         deleteTimer = nil
         cursorTimer?.invalidate()
