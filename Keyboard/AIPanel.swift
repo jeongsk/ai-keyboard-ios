@@ -1,3 +1,4 @@
+import KeyboardCore
 import UIKit
 
 // AI 줄의 상태와 누른 동작. 화면은 상태만 그리고 요청·글 처리는 컨트롤러가 한다.
@@ -7,7 +8,8 @@ enum AIBarState: Equatable {
     case menu
     case tones
     case loading(title: String)
-    case preview(title: String, text: String)
+    /// `original`이 있으면 원문과 달라진 낱말을 표시한다(다듬기). 말투·번역은 거의 다 바뀌어 표시하지 않는다.
+    case preview(title: String, text: String, original: String? = nil)
     case failed(title: String, message: String)
 }
 
@@ -244,13 +246,14 @@ final class AIPanel: UIView {
             loadingLabel.isHidden = false
             spinner.isHidden = false
             spinner.startAnimating()
-        case .preview(let title, let text):
+        case .preview(let title, let text, let original):
             titleLabel.text = title
             titleLabel.accessibilityLabel = title
             retryButton.isHidden = false
             resultCard.isHidden = false
             resultView.isHidden = false
-            resultView.text = text
+            resultView.attributedText = Self.resultText(text, comparedTo: original)
+            // 표시와 상관없이 VoiceOver는 결과 글만 읽는다.
             resultView.accessibilityValue = text
             applyButton.isHidden = false
         case .failed(let title, let message):
@@ -261,6 +264,21 @@ final class AIPanel: UIView {
             errorLabel.accessibilityLabel = message
             errorLabel.isHidden = false
         }
+    }
+
+    /// 바뀐 낱말은 색만으로 구별하지 않게 굵기와 밑줄도 함께 쓴다.
+    private static func resultText(_ text: String, comparedTo original: String?) -> NSAttributedString {
+        let string = NSMutableAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.aiText,
+        ])
+        guard let original else { return string }
+        for range in WordDiff.added(from: original, to: text) {
+            string.addAttributes([.font: UIFont.systemFont(ofSize: 17, weight: .bold),
+                                  .foregroundColor: UIColor.themeMark,
+                                  .underlineStyle: NSUnderlineStyle.single.rawValue],
+                                 range: NSRange(range, in: text))
+        }
+        return string
     }
 
     override func layoutSubviews() {

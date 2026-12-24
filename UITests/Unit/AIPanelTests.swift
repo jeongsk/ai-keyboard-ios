@@ -183,6 +183,32 @@ final class AIPanelTests: XCTestCase {
         XCTAssertFalse(ids.contains("space"))
     }
 
+    func testRefinePreviewMarksOnlyChangedWords() throws {
+        view.ai = .preview(title: "다듬기", text: "어이가 없네요 정말", original: "어의가 없네요 정말")
+        view.layoutIfNeeded()
+        let textView = try XCTUnwrap(find("ai-result") as? UITextView)
+        XCTAssertEqual(markedWords(textView), ["어이가"])
+        // 표시는 화면에만 있고 VoiceOver가 읽는 값은 글 그대로다.
+        XCTAssertEqual(textView.accessibilityValue, "어이가 없네요 정말")
+
+        // 이어서 뜨는 말투·번역 결과에는 앞의 표시가 남지 않는다. 첫 낱말이 표시됐던 뒤에도 같다.
+        view.ai = .loading(title: "정중하게")
+        view.ai = .preview(title: "정중하게", text: "어이가 없습니다")
+        XCTAssertEqual(markedWords(textView), [])
+        let attributes = textView.attributedText.attributes(at: 0, effectiveRange: nil)
+        XCTAssertEqual(attributes[.foregroundColor] as? UIColor, .aiText)
+        XCTAssertEqual(attributes[.font] as? UIFont, .systemFont(ofSize: 17))
+    }
+
+    private func markedWords(_ textView: UITextView) -> [String] {
+        var words: [String] = []
+        let text = textView.attributedText!
+        text.enumerateAttribute(.underlineStyle, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if value != nil { words.append(text.attributedSubstring(from: range).string) }
+        }
+        return words
+    }
+
     func testFailedShowsMessageAndRetry() {
         view.ai = .failed(title: "다듬기", message: "잠시 후 다시 시도해 주세요.")
         view.layoutIfNeeded()

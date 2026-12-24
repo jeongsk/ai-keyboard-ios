@@ -25,6 +25,7 @@ final class KeyboardThemeTests: XCTestCase {
         ("패널 제목과 버튼", \.text, []),
         ("AI 안내", \.aiText, []),
         ("AI 결과", \.aiText, [\.key]),
+        ("AI 결과의 바뀐 낱말", \.mark, [\.key]),
         ("이모지 머리글과 탭", \.secondaryText, []),
         ("고른 이모지 탭", \.accent, []),
         ("빠른 설정 꺼짐 표시", \.secondaryText, [\.key]),
@@ -84,7 +85,7 @@ final class KeyboardThemeTests: XCTestCase {
             for dark in [false, true] {
                 let colors = theme.colors(dark: dark)
                 for color in [try XCTUnwrap(colors.background), colors.key, colors.pressedKey, colors.popup,
-                              colors.menuHighlight, colors.barHighlight, colors.accent, colors.text] {
+                              colors.menuHighlight, colors.barHighlight, colors.accent, colors.text, colors.mark] {
                     XCTAssertEqual(color.cgColor.alpha, 1)
                 }
             }

@@ -50,6 +50,8 @@ struct ThemeColors: Sendable {
     /// 검색·보내기 키, 바꾸기 버튼, 고른 탭, 켜진 표시.
     var accent: UIColor
     var accentText: UIColor
+    /// AI 다듬기 미리 보기에서 바뀐 낱말.
+    var mark: UIColor
 }
 
 // MARK: - 색
@@ -82,7 +84,9 @@ extension ThemeColors {
         barHighlight: .dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37)),
         separator: .separator,
         accent: .systemBlue,
-        accentText: .white)
+        accentText: .white,
+        // 순정의 파랑은 작은 글자에는 대비가 모자라 더 진하게(어두운 화면은 더 밝게) 쓴다.
+        mark: .dynamic(hex(0x0060C8), hex(0x7CC0FF)))
 
     // 아래 테마는 뒤에 비치는 화면과 관계없이 대비가 일정하도록 모두 불투명한 색을 쓴다.
 
@@ -130,7 +134,7 @@ extension ThemeColors {
                   menuHighlight: hex(menuHighlight), text: hex(text), aiText: hex(text),
                   secondaryText: hex(secondaryText), hint: hex(secondaryText), barText: hex(secondaryText),
                   barTextHighlighted: hex(text), barHighlight: hex(barHighlight), separator: hex(separator),
-                  accent: hex(accent), accentText: hex(accentText))
+                  accent: hex(accent), accentText: hex(accentText), mark: hex(accent))
     }
 }
 
@@ -168,4 +172,5 @@ extension UIColor {
     static let themeSeparator = themed { $0.separator }
     static let themeAccent = themed { $0.accent }
     static let themeAccentText = themed { $0.accentText }
+    static let themeMark = themed { $0.mark }
 }

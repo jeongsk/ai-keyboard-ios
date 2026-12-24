@@ -722,7 +722,8 @@ final class KeyboardViewController: UIInputViewController {
         guard request == aiRequestID, aiAllowed, aiTarget != nil else { return }
         aiTask = nil
         aiResult = result
-        keyboard.ai = .preview(title: task.title, text: result)
+        // 비교 기준은 글 칸에 있는 원문이다(`text`는 치던 낱말의 오타 교정이 들어가 있다).
+        keyboard.ai = .preview(title: task.title, text: result, original: task == .refine ? aiTarget?.source : nil)
     }
 
     private func failAI(_ error: Error, task: AITask, request: Int) {
