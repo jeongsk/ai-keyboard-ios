@@ -24,6 +24,7 @@ enum SharedSettings {
     static let exceptionsKey = "exceptions"
     static let autoCorrectKey = "autoCorrect"
     static let suggestionsKey = "suggestions"
+    static let spaceSwipeKey = "spaceSwipe"
     static let learningKey = "learning"
     static let aiEnabledKey = "aiEnabled"
     static let aiEngineRefineKey = "aiEngineRefine"
@@ -38,6 +39,8 @@ enum SharedSettings {
     static var haptics: Bool { flag(hapticsKey, default: true) }
     static var autoCorrect: Bool { flag(autoCorrectKey, default: true) }
     static var suggestions: Bool { flag(suggestionsKey, default: true) }
+    /// 스페이스를 옆으로 밀어 한/영 전환. 기본 켜짐.
+    static var spaceSwipe: Bool { flag(spaceSwipeKey, default: true) }
     /// 자주 쓰는 단어 기억하기. 기본 켜짐.
     static var learning: Bool { flag(learningKey, default: true) }
     static var aiEnabled: Bool { flag(aiEnabledKey, default: true) }

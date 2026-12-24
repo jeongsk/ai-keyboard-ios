@@ -22,6 +22,8 @@ final class CompareTests: XCTestCase {
             try record(app, "\(mode)-\(language)-123")
             app.keys["symbols"].tap()
             try record(app, "\(mode)-\(language)-sym")
+            // 숫자·기호판에는 한/영 키가 없어 글자판으로 돌아가 바꾼다.
+            app.keys["numbers"].tap()
             app.keys["language"].tap()
         }
     }

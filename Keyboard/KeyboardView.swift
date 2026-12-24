@@ -138,6 +138,7 @@ private extension UIColor {
 private final class KeyView: UIView {
     let key: Key
     private let title = UILabel()
+    private let prompt = UILabel()
     private let icon = UIImageView()
     var activate: (() -> Void)?
 
@@ -172,6 +173,13 @@ private final class KeyView: UIView {
             title.textAlignment = .right
             title.frame = CGRect(x: 0, y: bounds.maxY - 19, width: bounds.width - 7, height: 16)
         }
+        // 스페이스 밀기 준비 중 바뀔 언어를 가운데에 보여 준다.
+        prompt.font = .systemFont(ofSize: 16)
+        prompt.textColor = .label
+        prompt.textAlignment = .center
+        prompt.frame = bounds.offsetBy(dx: 0, dy: -1)
+        prompt.isHidden = true
+        addSubview(prompt)
 
         isAccessibilityElement = true
         accessibilityIdentifier = key.id
@@ -196,9 +204,18 @@ private final class KeyView: UIView {
         }
     }
 
+    var spacePrompt: String? {
+        didSet {
+            prompt.text = spacePrompt
+            prompt.isHidden = spacePrompt == nil
+            title.isHidden = spacePrompt != nil
+        }
+    }
+
     var isFaded = false {
         didSet {
             title.alpha = isFaded ? 0 : 1
+            prompt.alpha = isFaded ? 0 : 1
             icon.alpha = isFaded ? 0 : 1
         }
     }
@@ -286,6 +303,10 @@ final class KeyboardView: UIInputView {
     var canSwipeDelete: (() -> Bool)?
     /// 줄 지우기 준비 상태가 바뀌었다.
     var onLineArm: ((Bool) -> Void)?
+    /// 스페이스 밀기 준비 상태가 바뀌었다.
+    var onSpaceArm: ((Bool) -> Void)?
+    /// 스페이스를 옆으로 밀어 한/영 전환. 끄면 예전과 같다.
+    var spaceSwipeEnabled = true
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     let globeButton = UIButton(type: .system)
@@ -311,6 +332,7 @@ final class KeyboardView: UIInputView {
         case done           // 이미 처리함
         case shift          // shift를 누르고 있음(글자로 끌 수도 있다)
         case delete(startX: CGFloat, swiping: Bool, armed: Bool)
+        case space(start: CGPoint, armed: Bool, wasArmed: Bool)
         case cursor(lastX: CGFloat)
         case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
     }
@@ -407,6 +429,10 @@ final class KeyboardView: UIInputView {
             insertSubview(view, at: 0)
             keyViews[key.id] = view
         }
+        // 누른 채 다시 그려져도 스페이스 밀기를 이어 간다. 터치를 지우면 띄어쓰기가 사라진다.
+        if touches.values.contains(where: { if case .space(_, true, _) = $0.mode { true } else { false } }) {
+            setSpaceArmed(true)
+        }
         updateKeyVisibility()
         updateAccessibility()
     }
@@ -475,11 +501,14 @@ final class KeyboardView: UIInputView {
         let small = (edge - gap) / 2
         func bottom(_ x: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: y(3), width: w, height: height) }
         let toLetters = state.plane != .letters
-        keys.append(Key(id: "numbers", action: toLetters ? .letters : .numbers, frame: bottom(margin, small),
+        keys.append(Key(id: "numbers", action: toLetters ? .letters : .numbers, frame: bottom(margin, toLetters ? edge : small),
                         title: toLetters ? (state.korean ? "한글" : "ABC") : "123", fontSize: toLetters ? 14 : 18,
                         label: toLetters ? "문자" : "숫자"))
-        keys.append(Key(id: "language", action: .language, frame: bottom(margin + small + gap, small),
-                        title: "한/영", fontSize: 14, label: "한영 전환"))
+        // 숫자·기호판에서는 '한글'과 '한/영'이 같은 키처럼 보여, '한글' 하나로 두 자리를 채운다.
+        if !toLetters {
+            keys.append(Key(id: "language", action: .language, frame: bottom(margin + small + gap, small),
+                            title: "한/영", fontSize: 14, label: "한영 전환"))
+        }
         var spaceX = margin + edge + gap
         globeButton.isHidden = ai.coversKeyboard || !state.needsGlobe
         if state.needsGlobe {
@@ -569,8 +598,32 @@ final class KeyboardView: UIInputView {
     /// 앞 손가락이 아직 누르고 있는 글자를 지금 입력한다.
     private func commitPending() {
         for (id, held) in touches {
-            if case .press = held.mode { commit(id) }
+            switch held.mode {
+            case .press: commit(id)
+            case .space: commitSpace(id)
+            default: break
+            }
         }
+    }
+
+    /// 스페이스 터치를 지금 끝낸다. 준비였으면 전환하고, 해제된 뒤였으면 아무것도 하지 않는다.
+    private func commitSpace(_ id: TouchID) {
+        guard var held = touches[id], case .space(_, let armed, let wasArmed) = held.mode else { return }
+        held.mode = .done
+        touches[id] = held
+        cursorTimer?.invalidate()
+        release(id, held.key)
+        if armed {
+            setSpaceArmed(false)
+            onSpaceArm?(false)
+            onAction?(.language)
+        } else if !wasArmed {
+            onAction?(.space)
+        }
+    }
+
+    private func setSpaceArmed(_ armed: Bool) {
+        keyViews["space"]?.spacePrompt = armed ? (state.korean ? "English" : "한국어") : nil
     }
 
     func touchDown(_ id: TouchID, at point: CGPoint) {
@@ -594,6 +647,7 @@ final class KeyboardView: UIInputView {
         case .numbers, .symbols, .letters:
             mode = .peek(from: state.plane, start: key.id)
         case .space:
+            if spaceSwipeEnabled { mode = .space(start: point, armed: false, wasArmed: false) }
             startCursorTimer(id)
         default:
             break
@@ -637,13 +691,24 @@ final class KeyboardView: UIInputView {
             held.mode = .delete(startX: startX, swiping: swiping, armed: now)
             touches[id] = held
             if now != armed { onLineArm?(now) }
+        case .space(let start, let armed, let wasArmed):
+            guard spaceSwipeEnabled else { return }
+            let dx = point.x - start.x
+            let dy = point.y - start.y
+            let now = abs(dx) >= Self.swipeArm && abs(dx) > abs(dy)
+            guard now != armed else { return }
+            if now { cursorTimer?.invalidate() }
+            held.mode = .space(start: start, armed: now, wasArmed: wasArmed || now)
+            touches[id] = held
+            setSpaceArmed(now)
+            onSpaceArm?(now)
         case .done:
             break
         }
     }
 
     func touchUp(_ id: TouchID, cancelled: Bool = false) {
-        guard let held = touches[id] else { return }
+        guard var held = touches[id] else { return }
         switch held.mode {
         case .press:
             if cancelled { break }
@@ -659,6 +724,17 @@ final class KeyboardView: UIInputView {
             if swiping {
                 if armed { onLineArm?(false) }
                 onAction?(armed && !cancelled ? .deleteLine : .cancelDelete)
+            }
+        case .space(_, let armed, let wasArmed):
+            held.mode = .done
+            touches[id] = held
+            cursorTimer?.invalidate()
+            if armed {
+                setSpaceArmed(false)
+                onSpaceArm?(false)
+                if !cancelled { onAction?(.language) }
+            } else if !cancelled, !wasArmed {
+                onAction?(.space)
             }
         case .cursor:
             keyViews.values.forEach { $0.isFaded = false }
@@ -716,12 +792,15 @@ final class KeyboardView: UIInputView {
         }
         var swiped = false
         var armed = false
+        var spaceArmed = false
         var heldShift = false
         for touch in held.values {
             switch touch.mode {
             case .delete(_, let isSwiping, let isArmed):
                 swiped = swiped || isSwiping
                 armed = armed || (isSwiping && isArmed)
+            case .space(_, let isArmed, _):
+                spaceArmed = spaceArmed || isArmed
             case .shift:
                 heldShift = true
             default:
@@ -729,6 +808,8 @@ final class KeyboardView: UIInputView {
             }
         }
         if armed { onLineArm?(false) }
+        if spaceArmed { onSpaceArm?(false) }
+        setSpaceArmed(false)
         if swiped { onAction?(.cancelDelete) }
         if heldShift { onAction?(.shiftRelease) }
     }
@@ -755,7 +836,15 @@ final class KeyboardView: UIInputView {
         cursorTimer?.invalidate()
         cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, var held = self.touches[id], case .press = held.mode else { return }
+                guard let self, var held = self.touches[id] else { return }
+                switch held.mode {
+                case .press:
+                    break
+                case .space(_, let armed, let wasArmed) where !armed && !wasArmed:
+                    break
+                default:
+                    return
+                }
                 held.mode = .cursor(lastX: held.location.x)
                 self.touches[id] = held
                 self.keyViews.values.forEach { $0.isFaded = true }

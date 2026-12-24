@@ -9,7 +9,7 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.learningKey, SharedSettings.exceptionsKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.learningKey, SharedSettings.exceptionsKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
                         SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
                 SharedSettings.defaults.removeObject(forKey: key)
@@ -53,6 +53,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.hapticsKey, store: SharedSettings.defaults) private var haptics = true
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
+    @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var exceptions = SharedSettings.exceptions
@@ -79,6 +80,7 @@ struct ContentView: View {
                 }
                 Section {
                     Toggle("한/영 자동 변환", isOn: $autoConvert)
+                    Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
                     Toggle("키 진동", isOn: $haptics)

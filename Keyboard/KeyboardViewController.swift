@@ -78,6 +78,9 @@ final class KeyboardViewController: UIInputViewController {
             if armed, haptics { impact.impactOccurred() }
             showBar()
         }
+        keyboard.onSpaceArm = { [unowned self] armed in
+            if armed, haptics { impact.impactOccurred() }
+        }
         keyboard.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboard.state.korean = UserDefaults.standard.object(forKey: "korean") as? Bool ?? true
         session.layout = keyboard.state.korean ? .korean : .english
@@ -209,6 +212,7 @@ final class KeyboardViewController: UIInputViewController {
         let plain = isPlainField
         // 주소·이메일·숫자 칸은 추천, 교정, 학습을 모두 끈다.
         let correctable = !plain && proxy.autocorrectionType != .no
+        keyboard.spaceSwipeEnabled = SharedSettings.spaceSwipe
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
