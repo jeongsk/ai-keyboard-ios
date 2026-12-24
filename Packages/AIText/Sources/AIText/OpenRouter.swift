@@ -81,7 +81,10 @@ public struct OpenRouterClient: Sendable {
         try Task.checkCancellation()
 
         guard let http = response as? HTTPURLResponse else { throw AIError.badResponse }
-        guard http.statusCode == 200 else { throw Self.error(forStatus: http.statusCode) }
+        guard http.statusCode == 200 else {
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw Self.error(forStatus: http.statusCode, body: root?["error"] as? [String: Any])
+        }
 
         return try Self.parse(data, input: input)
     }
@@ -110,9 +113,27 @@ public struct OpenRouterClient: Sendable {
         }
     }
 
+    /// 서버가 보낸 글은 원인을 가리는 데만 쓰고 화면이나 로그로 내보내지 않는다.
+    /// 문서에는 조건에 맞는 제공사가 없으면 503이라고 되어 있지만 404로도 온다.
+    /// https://openrouter.ai/docs/api_reference/errors-and-debugging
+    private static func error(forStatus code: Int, body: [String: Any]?) -> AIError {
+        guard code == 404 || code == 503 else { return error(forStatus: code) }
+        let message = (body?["message"] as? String)?.lowercased() ?? ""
+        // 503은 잠깐의 장애일 수 있어 단정하지 않는다. 문구로 가리는 것이라 서버 글이 바뀌면 아래의 두 원인 안내로 간다.
+        if code == 404, ["data policy", "data_collection", "zero data retention", "zdr"].contains(where: message.contains) {
+            return .noProvider
+        }
+        if message.contains("not a valid model") { return .modelUnavailable }
+        // 제공사가 붐비는 것은 모델을 바꿀 일이 아니다.
+        let type = (body?["metadata"] as? [String: Any])?["error_type"] as? String
+        if type == "provider_overloaded" { return .server(code) }
+        return code == 404 ? .modelOrNoProvider : .noProviderNow
+    }
+
     private static func error(forStatus code: Int) -> AIError {
         switch code {
-        case 400, 404: .modelUnavailable
+        case 400: .modelUnavailable
+        case 404: .modelOrNoProvider
         case 401: .invalidKey
         case 402: .noCredit
         case 403: .refused
@@ -122,17 +143,10 @@ public struct OpenRouterClient: Sendable {
         }
     }
 
-    private static func error(forCode code: Any) -> AIError? {
-        if let value = code as? Int {
-            return error(forStatus: value)
-        }
-        if let value = code as? NSNumber {
-            return error(forStatus: value.intValue)
-        }
-        if let value = code as? String, let number = Int(value) {
-            return error(forStatus: number)
-        }
-        return nil
+    private static func error(in object: [String: Any]) -> AIError? {
+        let code = object["code"]
+        guard let number = code as? Int ?? (code as? String).flatMap(Int.init) else { return nil }
+        return error(forStatus: number, body: object)
     }
 
     private static func parse(_ data: Data, input: String) throws -> String {
@@ -141,7 +155,7 @@ public struct OpenRouterClient: Sendable {
         }
 
         if let errorObject = root["error"] as? [String: Any] {
-            if let code = errorObject["code"], let mapped = error(forCode: code) {
+            if let mapped = error(in: errorObject) {
                 throw mapped
             }
             throw AIError.badResponse
@@ -154,7 +168,7 @@ public struct OpenRouterClient: Sendable {
 
         if let choiceError = first["error"] {
             if let object = choiceError as? [String: Any] {
-                if let code = object["code"], let mapped = error(forCode: code) {
+                if let mapped = error(in: object) {
                     throw mapped
                 }
                 throw AIError.badResponse

@@ -287,9 +287,9 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
             (408, .timeout),
             (429, .rateLimited),
             (400, .modelUnavailable),
-            (404, .modelUnavailable),
+            (404, .modelOrNoProvider),
             (500, .server(500)),
-            (503, .server(503)),
+            (503, .noProviderNow),
         ]
         for (status, expected) in cases {
             let client = OpenRouterClient(key: "k", transport: { _ in
@@ -336,12 +336,12 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
             (#"{"error":{"code":408,"message":"SECRET_SERVER_BODY"}}"#, .timeout),
             (#"{"error":{"code":429,"message":"SECRET_SERVER_BODY"}}"#, .rateLimited),
             (#"{"error":{"code":400,"message":"SECRET_SERVER_BODY"}}"#, .modelUnavailable),
-            (#"{"error":{"code":404,"message":"SECRET_SERVER_BODY"}}"#, .modelUnavailable),
+            (#"{"error":{"code":404,"message":"SECRET_SERVER_BODY"}}"#, .modelOrNoProvider),
             (#"{"error":{"code":500,"message":"SECRET_SERVER_BODY"}}"#, .server(500)),
             (#"{"error":{"code":"429","message":"SECRET_SERVER_BODY"}}"#, .rateLimited),
             (#"{"error":{"code":"401","message":"SECRET_SERVER_BODY"}}"#, .invalidKey),
             (#"{"error":{"code":"400","message":"SECRET_SERVER_BODY"}}"#, .modelUnavailable),
-            (#"{"error":{"code":"404","message":"SECRET_SERVER_BODY"}}"#, .modelUnavailable),
+            (#"{"error":{"code":"404","message":"SECRET_SERVER_BODY"}}"#, .modelOrNoProvider),
             (#"{"error":{"code":"502","message":"SECRET_SERVER_BODY"}}"#, .server(502)),
         ]
         for (body, expected) in bodies {
@@ -373,7 +373,7 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
 
         let body3 = #"{"choices":[{"error":{"code":404,"message":"SECRET_SERVER_BODY"}}]}"#
         let client3 = OpenRouterClient(key: "k", transport: { _ in (Data(body3.utf8), makeResponse(body: body3)) })
-        await expectAIError(.modelUnavailable) { try await client3.run(.refine, input: "안녕") }
+        await expectAIError(.modelOrNoProvider) { try await client3.run(.refine, input: "안녕") }
     }
 
     @Test func emptyAndMalformedResponses() async {
@@ -441,5 +441,54 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
         struct Fake: Error {}
         let client = OpenRouterClient(key: "k", transport: { _ in throw Fake() })
         await expectAIError(.server(0)) { try await client.run(.refine, input: "안녕") }
+    }
+}
+
+@Suite struct OpenRouterNoProviderTests {
+    private func error(status: Int, body: String) async -> AIError? {
+        let client = OpenRouterClient(key: "test", transport: { _ in (Data(body.utf8), makeResponse(status: status)) })
+        do {
+            _ = try await client.run(.refine, input: "글")
+            return nil
+        } catch {
+            return error as? AIError
+        }
+    }
+
+    private func body(_ code: Int, _ message: String, type: String? = nil) -> String {
+        let metadata = type.map { #","metadata":{"error_type":"\#($0)"}"# } ?? ""
+        return #"{"error":{"code":\#(code),"message":"\#(message)"\#(metadata)}}"#
+    }
+
+    @Test(arguments: [
+        (404, "No endpoints found matching your data policy.", nil, AIError.noProvider),
+        (404, "0 endpoints out of 3 requested are available matching your guardrail restrictions and data policy.", nil, .noProvider),
+        // 지어낸 본문: 503은 글에 데이터 정책이 있어도 다시 시도를 안내한다.
+        (503, "No endpoints found matching your data policy.", nil, .noProviderNow),
+        (404, "No endpoints found for vendor/model.", nil, .modelOrNoProvider),
+        (404, "No allowed providers are available for the selected model.", nil, .modelOrNoProvider),
+        (503, "No available model provider meets your routing requirements", nil, .noProviderNow),
+        (503, "Provider is overloaded", "provider_overloaded", .server(503)),
+        (400, "vendor/model is not a valid model ID", nil, .modelUnavailable),
+    ] as [(Int, String, String?, AIError)])
+    func classifies(status: Int, message: String, type: String?, expected: AIError) async {
+        // HTTP 상태로 온 것과 200 본문 안의 것, 선택지 안의 것이 같게 나뉜다.
+        let error = body(status, message, type: type)
+        #expect(await self.error(status: status, body: error) == expected)
+        #expect(await self.error(status: 200, body: error) == expected)
+        #expect(await self.error(status: 200, body: #"{"choices":[\#(error)]}"#) == expected)
+        #expect(!expected.message.contains(message))
+    }
+
+    @Test func unreadableBody() async {
+        #expect(await error(status: 404, body: "<html>") == .modelOrNoProvider)
+        #expect(await error(status: 503, body: "") == .noProviderNow)
+    }
+
+    @Test func messagesPointToSettings() {
+        for error in [AIError.noProvider, .modelOrNoProvider, .noProviderNow] {
+            #expect(error.message.contains("앱의 AI 설정"))
+        }
+        #expect(AIError.noProviderNow.message.contains("잠시 후"))
     }
 }

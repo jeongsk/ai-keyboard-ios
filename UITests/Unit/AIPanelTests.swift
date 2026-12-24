@@ -1,3 +1,4 @@
+import AIText
 import UIKit
 import XCTest
 
@@ -207,6 +208,21 @@ final class AIPanelTests: XCTestCase {
             if value != nil { words.append(text.attributedSubstring(from: range).string) }
         }
         return words
+    }
+
+    /// 긴 안내도 좁은 화면의 패널에 다 들어간다.
+    func testLongErrorMessagesFit() throws {
+        for width in [320.0, 402.0] {
+            view.frame = CGRect(x: 0, y: 0, width: width, height: KeyboardView.height)
+            for error in [AIError.noProvider, .modelOrNoProvider, .noProviderNow] {
+                view.ai = .failed(title: "다듬기", message: error.message)
+                view.layoutIfNeeded()
+                let label = try XCTUnwrap(find("ai-error") as? UILabel)
+                let needed = label.sizeThatFits(CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+                XCTAssertLessThanOrEqual(needed.height, label.bounds.height, "\(width) \(error)")
+                XCTAssertGreaterThan(label.bounds.height, 0)
+            }
+        }
     }
 
     func testFailedShowsMessageAndRetry() {

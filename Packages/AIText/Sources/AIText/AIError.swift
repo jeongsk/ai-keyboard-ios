@@ -10,6 +10,12 @@ public enum AIError: Error, Equatable, Sendable {
     case invalidKey
     case noCredit
     case modelUnavailable
+    /// 글을 보관하지 않는 조건에 맞는 제공사가 없다.
+    case noProvider
+    /// 404인데 모델 이름이 틀렸는지 제공사가 없는지 알 수 없다.
+    case modelOrNoProvider
+    /// 503인데 제공사가 없는지 잠깐의 장애인지 알 수 없다.
+    case noProviderNow
     case rateLimited
     case unavailable(String)
     case refused
@@ -40,6 +46,12 @@ public enum AIError: Error, Equatable, Sendable {
             "OpenRouter 크레딧이 부족해요. 충전한 뒤 다시 시도해 주세요."
         case .modelUnavailable:
             "이 모델은 쓸 수 없어요. 앱 설정에서 모델 이름을 확인해 주세요."
+        case .noProvider:
+            "이 모델에는 글을 보관하지 않는 제공사가 없어요. 앱의 AI 설정에서 다른 모델 이름을 입력해 주세요."
+        case .modelOrNoProvider:
+            "모델 이름이 틀렸거나, 이 모델에 글을 보관하지 않는 제공사가 없어요. 앱의 AI 설정에서 모델 이름을 확인하거나 바꿔 주세요."
+        case .noProviderNow:
+            "지금은 글을 보관하지 않는 제공사를 쓸 수 없어요. 잠시 후 다시 시도하고, 계속되면 앱의 AI 설정에서 모델을 바꿔 주세요."
         case .rateLimited:
             "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
         case .unavailable(let reason):
