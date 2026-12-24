@@ -9,11 +9,15 @@ public struct UserWords: Sendable, Equatable {
     public var shortcuts: [String: String]
     /// 자주 쓴 단어와 횟수(기능이 꺼지면 빈 값)
     public var learned: [String: Int]
+    /// 치는 자리의 앞 낱말 다음에 이어 쓴 말과 횟수
+    public var followers: [String: Int]
 
-    public init(words: [String] = [], shortcuts: [String: String] = [:], learned: [String: Int] = [:]) {
+    public init(words: [String] = [], shortcuts: [String: String] = [:], learned: [String: Int] = [:],
+                followers: [String: Int] = [:]) {
         self.words = words
         self.shortcuts = shortcuts
         self.learned = learned
+        self.followers = followers
     }
 }
 
@@ -53,11 +57,12 @@ public final class Suggester: Sendable {
         english = try Lexicon("en", isKorean: false)
     }
 
-    /// text: 화면에 보이는 현재 단어(조합 중 낱자 포함), keys: 두벌식 자리 QWERTY 글자
-    public func suggestions(text: String, keys: String, layout: InputLayout,
-                            previousWord: String?, user: UserWords) -> Suggestions {
+    /// text: 화면에 보이는 현재 단어(조합 중 낱자 포함), keys: 두벌식 자리 QWERTY 글자,
+    /// context: 현재 단어 앞의 글(이전 문장 포함). 다음 단어 예측에만 쓴다.
+    public func suggestions(text: String, keys: String, layout: InputLayout, previousWord: String?,
+                            context: String, user: UserWords) -> Suggestions {
         let lexicon = layout == .korean ? korean : english
-        if text.isEmpty { return result(nil, nextWords(previousWord, lexicon), typed: text) }
+        if text.isEmpty { return result(nil, lexicon.nextWords(NextContext(context), pairs: user.followers), typed: text) }
         if let expanded = user.shortcuts[text] { return result(expanded, [], typed: text) }
         return layout == .korean
             ? koreanSuggestions(text, keys: keys, previous: previousWord, user: user)
@@ -71,12 +76,6 @@ public final class Suggester: Sendable {
             if list.count == 3 { break }
         }
         return Suggestions(autoReplacement: replacement == typed ? nil : replacement, candidates: list)
-    }
-
-    private func nextWords(_ previous: String?, _ lexicon: Lexicon) -> [String] {
-        guard var word = previous?.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)), !word.isEmpty else { return [] }
-        if !lexicon.isKorean { word = word.lowercased().replacing("’", with: "'") }
-        return lexicon.following(word)
     }
 
     // MARK: 한국어
@@ -214,7 +213,8 @@ public final class Suggester: Sendable {
 
     /// 앞 낱말 다음에 자주 오는 말을 올린다.
     private func preferFollowing(_ found: inout [String: Double], _ previous: String?, _ lexicon: Lexicon) {
-        for word in nextWords(previous, lexicon) where found[word] != nil { found[word]! += 2 }
+        guard let word = previous?.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)), !word.isEmpty else { return }
+        for word in lexicon.following(word) where found[word] != nil { found[word]! += 2 }
     }
 
     /// 직접 넣은 단어는 맨 위, 자주 쓴 단어는 횟수만큼 올린다.

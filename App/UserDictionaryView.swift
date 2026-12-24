@@ -6,6 +6,7 @@ struct UserDictionaryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictionary = SharedSettings.userStore.dictionary
     @State private var learned = SharedSettings.userStore.learned
+    @State private var pairCount = SharedSettings.userStore.pairs.count
     @State private var search = ""
     @State private var newWord = ""
     /// 추가하거나 고치는 줄임말. 고치는 중이면 `editing`이 원래 줄임말이다.
@@ -77,15 +78,20 @@ struct UserDictionaryView: View {
                     let store = SharedSettings.userStore
                     for word in offsets.map({ learnedWords[$0] }) { store.removeLearned(word) }
                     learned = store.learned
+                    pairCount = store.pairs.count
                 }
-                if !learned.isEmpty {
+                if pairCount > 0 {
+                    LabeledContent("이어 쓴 단어 조합", value: "\(pairCount)개")
+                        .accessibilityIdentifier("learnedPairs")
+                }
+                if !learned.isEmpty || pairCount > 0 {
                     Button("모두 지우기", role: .destructive) { confirmingClear = true }
                         .accessibilityIdentifier("clearLearned")
                 }
             } header: {
                 Text("자주 쓰는 단어")
             } footer: {
-                Text("켜면 단어와 친 횟수만 이 아이폰에 저장합니다. 문장, 시각, 앱 이름은 저장하지 않습니다. 꺼져 있으면 저장하지 않습니다.")
+                Text("켜면 단어와 친 횟수, 이어 쓴 두 단어와 그 횟수를 이 아이폰에만 저장해 추천에 씁니다. 문장, 시각, 앱 이름은 저장하지 않지만, 단어 조합으로 쓴 내용을 일부 짐작할 수 있습니다. 단어를 지우면 그 단어가 든 조합도 지워집니다. 끄면 더 저장하지 않고 추천에도 쓰지 않습니다.")
             }
         }
         .navigationTitle("사용자 사전")
@@ -93,10 +99,11 @@ struct UserDictionaryView: View {
         .scrollDismissesKeyboard(.interactively)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-        .confirmationDialog("자주 쓰는 단어를 모두 지울까요?", isPresented: $confirmingClear, titleVisibility: .visible) {
+        .confirmationDialog("자주 쓰는 단어와 단어 조합을 모두 지울까요?", isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("모두 지우기", role: .destructive) {
                 SharedSettings.userStore.removeAllLearned()
                 learned = [:]
+                pairCount = 0
             }
             .accessibilityIdentifier("confirmClearLearned")
         }
@@ -108,6 +115,7 @@ struct UserDictionaryView: View {
     private func reload() {
         dictionary = SharedSettings.userStore.dictionary
         learned = SharedSettings.userStore.learned
+        pairCount = SharedSettings.userStore.pairs.count
     }
 
     private func save() { SharedSettings.userStore.save(dictionary) }

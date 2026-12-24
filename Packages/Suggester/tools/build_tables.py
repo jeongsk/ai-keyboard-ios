@@ -90,12 +90,10 @@ def write_hashes(name, words):
 
 # --- Tatoeba train 세기 ---
 def count(path, pattern, lower):
-    words, pairs, capital, upper, inner = (collections.Counter() for _ in range(5))
+    words, capital, upper, inner = (collections.Counter() for _ in range(4))
     for sentence in sentences(os.path.join(data, path), "train"):
-        previous = None
         for i, token in enumerate(tokens(sentence)):
             if not pattern.fullmatch(token):
-                previous = None
                 continue
             word = token.lower() if lower else token
             words[word] += 1
@@ -105,14 +103,11 @@ def count(path, pattern, lower):
                     capital[word] += 1
                 if len(token) > 1 and token.isupper():
                     upper[word] += 1
-            if previous is not None:
-                pairs[previous, word] += 1
-            previous = word
-    return words, pairs, capital, upper, inner
+    return words, capital, upper, inner
 
 
-ko_words, ko_pairs, *_ = count("kor.tsv", HANGUL, False)
-en_words, en_pairs, en_capital, en_upper, en_inner = count("eng.tsv", ENGLISH, True)
+ko_words, *_ = count("kor.tsv", HANGUL, False)
+en_words, en_capital, en_upper, en_inner = count("eng.tsv", ENGLISH, True)
 
 # --- 낱말 목록 ---
 ko_sub = {w: c for w, c in full_list("ko_full.txt") if HANGUL.fullmatch(w)}
@@ -193,22 +188,5 @@ en_known = scowl | {w for w, c in en_words.items() if c >= 2} | {w for w, c in e
 write_hashes("en_known.bin", (w.encode() for w in en_known))
 
 
-# --- 다음 낱말: 문장에서 함께 나온 횟수 ---
-def following(language, pairs, shown, least):
-    grouped = collections.defaultdict(list)
-    for (first, second), c in pairs.items():
-        if c >= least and first not in TATOEBA_NAMES and second not in TATOEBA_NAMES and not profane(second) \
-                and len(first.encode()) < 64:
-            grouped[first].append((-c, second))
-    records = {}
-    for first, nexts in grouped.items():
-        value = "\t".join(shown(w) for _, w in sorted(nexts)[:3]).encode()
-        if len(value) < 256:
-            records[first.encode()] = value
-    write_sorted(f"{language}_next.bin", records)
-    return len(records)
-
-
-ko_next = following("ko", ko_pairs, lambda w: w, 2)
-en_next = following("en", en_pairs, lambda w: display(w) or w, 5)
-print(f"ko offer {len(ko_offer)} known {len(ko_known)} next {ko_next} / en offer {len(en_offer)} known {len(en_known)} next {en_next}")
+print(f"ko offer {len(ko_offer)} known {len(ko_known)} / en offer {len(en_offer)} known {len(en_known)}")
+print("낱말 번호가 바뀌었으니 tools/build_next.py도 다시 돌린다")
