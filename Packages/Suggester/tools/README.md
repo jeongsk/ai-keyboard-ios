@@ -58,6 +58,8 @@ english_words.txt는 https://github.com/nyttastudio/araso 커밋 5cee732의 것.
     python3 ../split_next.py /tmp/sg-data /tmp/sg-split       # 다음 단어 시험 글
     .build/release/measure next ko /tmp/sg-split/next_eval_chatbot.txt    # NOPREV=1이면 이전 문장을 빼고 잰다
     .build/release/measure learn ko /tmp/sg-split/next_eval_wos.txt       # 앞 절반을 배운 뒤 뒤 절반에서 전후
+    .build/release/slide /tmp/sg-split/eval_ko.txt ko 8000   # 슬라이드 입력(합성 경로). 무게는 tune으로 골랐다
+    .build/release/slide /tmp/sg-split/eval_en.txt en 8000
     .build/release/measure speed /tmp/sg-split/eval_ko.txt /tmp/sg-split/eval_en.txt [user]
     .build/release/measure demo ../sentences.txt
     .build/release/measure cross <ko5000.tsv> <en5000.txt>   # LanguageDetector의 Fixtures

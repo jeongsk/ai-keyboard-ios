@@ -312,6 +312,14 @@ final class KeyboardView: UIInputView {
     var onMenuFeedback: (() -> Void)?
     /// 스페이스를 옆으로 밀어 한/영 전환. 끄면 예전과 같다.
     var spaceSwipeEnabled = true
+    /// 글자 위를 미끄러져 단어 넣기. 끄면 예전과 같다.
+    var slideEnabled = false {
+        didSet { if !slideEnabled { cancelSlide() } }
+    }
+    /// 슬라이드를 마쳤다.
+    var onSlide: ((SlidePath) -> Void)?
+    /// VoiceOver에서는 슬라이드를 쓰지 않는다. 시험에서 바꿔 넣는다.
+    var isVoiceOverRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     let globeButton = UIButton(type: .system)
@@ -358,6 +366,7 @@ final class KeyboardView: UIInputView {
         case space(start: CGPoint, armed: Bool, wasArmed: Bool)
         case cursor(lastX: CGFloat)
         case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
+        case slide          // 글자 위를 미끄러지는 중
     }
     private struct Touch {
         var key: Key
@@ -381,6 +390,8 @@ final class KeyboardView: UIInputView {
     private var menuTouch: TouchID?
     /// 그 손가락이 아직 한/영 키 위에 있는지.
     private var menuTouchOnKey = false
+    private var slide: SlideTracker?
+    private var slideTrail: SlideTrailView?
     private let bar = SuggestionBar()
     private let aiPanel = AIPanel()
     private var showsSuggestionBar = false
@@ -651,9 +662,48 @@ final class KeyboardView: UIInputView {
             switch held.mode {
             case .press: commit(id)
             case .space: commitSpace(id)
+            case .slide: finishSlide(id)
             default: break
             }
         }
+        // 다른 손가락이 끼어든 뒤에는 슬라이드가 되지 않는다.
+        slide = nil
+    }
+
+    // MARK: 슬라이드 입력
+
+    private func startSlide(_ id: TouchID, _ held: Touch) {
+        release(id, held.key)
+        touches[id]?.mode = .slide
+        let trail = SlideTrailView()
+        addSubview(trail)
+        slideTrail = trail
+    }
+
+    private func finishSlide(_ id: TouchID) {
+        touches[id]?.mode = .done
+        let points = slide?.points ?? []
+        endSlide(animated: true)
+        var centers: [Character: CGPoint] = [:]
+        for key in keys {
+            if case .letter(let letter) = key.action { centers[letter] = CGPoint(x: key.frame.midX, y: key.frame.midY) }
+        }
+        guard let q = centers["q"], let w = centers["w"], points.count > 1 else { return }
+        onSlide?(SlidePath(points: points, centers: centers, pitch: w.x - q.x))
+    }
+
+    private func endSlide(animated: Bool) {
+        slide = nil
+        slideTrail?.finish(animated: animated)
+        slideTrail = nil
+    }
+
+    /// 긋던 것을 버린다. 그 손가락은 떼어도 아무것도 넣지 않는다.
+    private func cancelSlide() {
+        for (id, held) in touches {
+            if case .slide = held.mode { touches[id]?.mode = .done }
+        }
+        endSlide(animated: false)
     }
 
     /// 스페이스 터치를 지금 끝낸다. 준비였으면 전환하고, 해제된 뒤였으면 아무것도 하지 않는다.
@@ -699,6 +749,8 @@ final class KeyboardView: UIInputView {
         onTouchDown?()
         var mode = Mode.press
         switch key.action {
+        case .letter:
+            if slideEnabled, touches.isEmpty, !isVoiceOverRunning() { slide = SlideTracker(id: id, at: point) }
         case .backspace:
             mode = .delete(startX: point.x, swiping: false, armed: false)
             startDeleting()
@@ -732,6 +784,11 @@ final class KeyboardView: UIInputView {
         guard var held = touches[id] else { return }
         held.location = point
         touches[id] = held
+        if slide?.id == id, slide?.move(to: point) == true { startSlide(id, held) }
+        if let slide, slide.id == id, slide.isSliding {
+            slideTrail?.show(slide.points)
+            return
+        }
         switch held.mode {
         case .cursor(let lastX):
             let steps = Int((point.x - lastX) / 9)
@@ -770,7 +827,7 @@ final class KeyboardView: UIInputView {
             touches[id] = held
             setSpaceArmed(now)
             onSpaceArm?(now)
-        case .done:
+        case .done, .slide:
             break
         }
     }
@@ -821,9 +878,12 @@ final class KeyboardView: UIInputView {
                 onAction?(held.key.action)
                 onAction?(from == .letters ? .letters : (from == .numbers ? .numbers : .symbols))
             }
+        case .slide:
+            if cancelled { cancelSlide() } else { finishSlide(id) }
         case .done:
             break
         }
+        if slide?.id == id { slide = nil }
         cursorTimer?.invalidate()
         release(id, held.key)
         touches[id] = nil
@@ -897,6 +957,7 @@ final class KeyboardView: UIInputView {
         cursorTimer?.invalidate()
         cursorTimer = nil
         isRepeating = false
+        endSlide(animated: false)
         let held = touches
         touches = [:]
         for (id, _) in held { popups.removeValue(forKey: id)?.removeFromSuperview() }

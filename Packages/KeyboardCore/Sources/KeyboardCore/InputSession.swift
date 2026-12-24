@@ -94,7 +94,19 @@ public final class InputSession {
         let previous: InputLayout?
         let conversion: Conversion?
         let exceptions: Set<String>
+        let slide: Slide?
     }
+
+    /// 슬라이드로 방금 넣은 단어. 다음 키를 치기 전까지만 되돌리거나 다른 후보로 바꿀 수 있다.
+    private struct Slide {
+        let word: String
+        /// 앞에 띄어쓰기를 함께 넣었는지.
+        let spaced: Bool
+        var inserted: String { (spaced ? " " : "") + word + " " }
+    }
+    private var slide: Slide?
+    /// 되돌리지 않은 것이 분명해진 뒤(다음 입력)에 `onWord`로 알린다.
+    private var slideToLearn: String?
 
     public struct Conversion: Equatable, Sendable {
         public let original: String
@@ -263,6 +275,7 @@ public final class InputSession {
         deletedLine = nil
         press = nil
         lastWasSpace = false
+        if slide != nil, undoSlide() { return }
         autoSpace = false
         if undo() { return }
         sync()
@@ -295,6 +308,69 @@ public final class InputSession {
         replaceTyped(done.converted, with: done.original)
         previous = layout
         lastWasSpace = false
+        clearWord()
+        keyDone()
+        return true
+    }
+
+    // MARK: - 슬라이드 입력
+
+    /// 방금 슬라이드로 넣은 단어. 되돌리거나 바꿀 수 없으면 nil.
+    public var slideWord: String? { currentSlide?.word }
+
+    /// 슬라이드 단어를 고를 때 참고할 앞 단어.
+    public var slidePreviousWord: String? { wordText.isEmpty ? previousWord : wordText }
+
+    /// 넣은 뒤 다른 입력이 있었으면 `autoSpace`가 꺼져 있다.
+    private var currentSlide: Slide? {
+        guard let slide, autoSpace, expected.hasSuffix(slide.inserted) else { return nil }
+        return slide
+    }
+
+    /// 슬라이드로 고른 단어를 띄어쓰기와 함께 넣는다. 치던 단어는 스페이스를 친 것처럼 먼저 끝낸다.
+    public func insertSlide(_ word: String) {
+        guard !word.isEmpty else { return }
+        if wordText.isEmpty { prepareForKey() } else { boundary(" ") }
+        let spaced = expected.last.map { !$0.isWhitespace && !"([{<\"'“‘".contains($0) } ?? false
+        let made = Slide(word: word, spaced: spaced)
+        insert(made.inserted)
+        finishSlide(made)
+    }
+
+    /// 방금 넣은 슬라이드 단어를 다른 후보로 바꾼다.
+    @discardableResult
+    public func replaceSlide(with word: String) -> Bool {
+        let state = sync()
+        guard let old = currentSlide, canRewrite(old.inserted, state) else { return false }
+        slideToLearn = nil
+        for _ in old.word + " " { delete() }
+        insert(word + " ")
+        finishSlide(Slide(word: word, spaced: old.spaced))
+        return true
+    }
+
+    private func finishSlide(_ made: Slide) {
+        rewriteUndo = nil
+        lastConversion = nil
+        deletedLine = nil
+        press = nil
+        lastWasSpace = false
+        previous = layout
+        clearWord()
+        keyDone()
+        slide = made
+        autoSpace = true
+        slideToLearn = made.word
+    }
+
+    private func undoSlide() -> Bool {
+        let state = sync()
+        guard let old = currentSlide, canRewrite(old.inserted, state) else { return false }
+        slide = nil
+        slideToLearn = nil
+        for _ in old.inserted { delete() }
+        lastWasSpace = false
+        autoSpace = false
         clearWord()
         keyDone()
         return true
@@ -463,6 +539,7 @@ public final class InputSession {
         let before = typedBefore(expected[...])
         insert(candidate)
         insert(" ")
+        slide = nil
         lastConversion = nil
         lastWasSpace = false
         previous = layout
@@ -478,10 +555,12 @@ public final class InputSession {
     /// 지우기 키를 누른 순간의 지우기. 문맥이 있고 선택된 글이 없으면 무를 수 있게 기억한다.
     public func pressDelete(hasSelection: Bool = false) {
         rewriteUndo = nil
+        // 고른 글이 있으면 그 글을 지우는 것이지 슬라이드 되돌리기가 아니다.
+        if hasSelection { slide = nil }
         sync()
         let readable = !(client.contextBefore ?? "").isEmpty
         let snapshot = PressState(expected: expected, units: units, syllable: syllable, tainted: tainted,
-                                  previous: previous, conversion: lastConversion, exceptions: exceptions)
+                                  previous: previous, conversion: lastConversion, exceptions: exceptions, slide: currentSlide)
         backspace()
         press = readable && !hasSelection ? snapshot : nil
     }
@@ -513,6 +592,11 @@ public final class InputSession {
             replaceTyped(done.original, with: done.converted)
         }
         keyDone()
+        if let word = old.slide {
+            slide = word
+            autoSpace = true
+            slideToLearn = word.word
+        }
     }
 
     /// 커서 앞에서 바로 앞 줄바꿈까지 지운다(줄바꿈은 남긴다). 줄 맨 앞이면 그 줄바꿈 하나만.
@@ -629,6 +713,8 @@ public final class InputSession {
         correction = nil
         deletedLine = nil
         press = nil
+        slide = nil
+        slideToLearn = nil
     }
 
     /// 글 칸의 문맥을 예상과 견준다. 외부 변경이면 기억을 버리고 글 칸에 맞춘다.
@@ -721,7 +807,13 @@ public final class InputSession {
         if recent.count > Self.recentLimit { recent.removeFirst() }
     }
 
-    private func keyDone() { lastKeyTime = now() }
+    private func keyDone() {
+        lastKeyTime = now()
+        if let word = slideToLearn {
+            slideToLearn = nil
+            onWord?(word)
+        }
+    }
 
     private func prepareForKey() {
         rewriteUndo = nil
@@ -729,6 +821,7 @@ public final class InputSession {
         lastConversion = nil
         lastWasSpace = false
         autoSpace = false
+        slide = nil
         deletedLine = nil
         press = nil
     }
@@ -766,6 +859,7 @@ public final class InputSession {
         deletedLine = nil
         press = nil
         autoSpace = false
+        slide = nil
         let word = wordText
         let learnable = !word.isEmpty && !tainted
         let before = typedBefore(expected.dropLast(word.count))
