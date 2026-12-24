@@ -58,7 +58,8 @@ final class AIPanel: UIView {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let loadingLabel = UILabel()
     private let resultCard = UIView()
-    private let resultView = UITextView()
+    /// TextKit 2는 줄바꿈 없는 긴 글을 밀 때마다 통째로 다시 그려 버벅인다(4,000자에서 한 걸음에 수십 ms).
+    private let resultView = UITextView(usingTextLayoutManager: false)
     private let applyButton = UIButton(type: .system)
     private let errorLabel = UILabel()
 
@@ -255,6 +256,8 @@ final class AIPanel: UIView {
             resultView.attributedText = Self.resultText(text, comparedTo: original)
             // 표시와 상관없이 VoiceOver는 결과 글만 읽는다.
             resultView.accessibilityValue = text
+            // UITextView는 글을 바꿔도 내려 둔 자리를 지킨다. 새 결과는 처음부터 보여 준다.
+            resultView.setContentOffset(CGPoint(x: 0, y: -resultView.adjustedContentInset.top), animated: false)
             applyButton.isHidden = false
         case .failed(let title, let message):
             titleLabel.text = title

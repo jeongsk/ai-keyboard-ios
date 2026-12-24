@@ -1,4 +1,5 @@
 import AIText
+import KeyboardCore
 import UIKit
 import XCTest
 
@@ -198,7 +199,10 @@ final class AIPanelTests: XCTestCase {
         XCTAssertEqual(markedWords(textView), [])
         let attributes = textView.attributedText.attributes(at: 0, effectiveRange: nil)
         XCTAssertEqual(attributes[.foregroundColor] as? UIColor, .aiText)
-        XCTAssertEqual(attributes[.font] as? UIFont, .systemFont(ofSize: 17))
+        // TextKit 1은 한글에 대체 글꼴을 끼워 넣어 이름 대신 크기와 굵기를 본다.
+        let font = try XCTUnwrap(attributes[.font] as? UIFont)
+        XCTAssertEqual(font.pointSize, 17)
+        XCTAssertFalse(font.fontDescriptor.symbolicTraits.contains(.traitBold))
     }
 
     private func markedWords(_ textView: UITextView) -> [String] {
@@ -222,6 +226,121 @@ final class AIPanelTests: XCTestCase {
                 XCTAssertLessThanOrEqual(needed.height, label.bounds.height, "\(width) \(error)")
                 XCTAssertGreaterThan(label.bounds.height, 0)
             }
+        }
+    }
+
+    /// 입력 한도 길이의 글. 낱말이 한 글자라 낱말 수가 가장 많고, `changed`번째마다 원문과 다르다.
+    private func longTexts(changed: Int) -> (original: String, result: String) {
+        let old = (0..<2000).map { String(UnicodeScalar(0xAC00 + $0)!) }
+        let new = old.enumerated().map { $0.offset % changed == 0 ? String(UnicodeScalar(0xB400 + $0.offset)!) : $0.element }
+        return (old.joined(separator: " "), new.joined(separator: " "))
+    }
+
+    private func preview(_ text: String, original: String?) -> Duration {
+        view.ai = .loading(title: "다듬기")
+        return ContinuousClock().measure {
+            view.ai = .preview(title: "다듬기", text: text, original: original)
+            view.layoutIfNeeded()
+            CATransaction.flush()
+        }
+    }
+
+    func testLongMarkedPreviewIsQuickAndScrollsToEnd() throws {
+        let window = try show()
+        defer { window.isHidden = true }
+        for (name, changed) in [("열에 하나", 10), ("전부", 1)] {
+            let texts = longTexts(changed: changed)
+            XCTAssertEqual(texts.result.count, AIOutput.inputLimit - 1)
+            let diff = ContinuousClock().measure { _ = WordDiff.added(from: texts.original, to: texts.result) }
+            let plain = preview(texts.result, original: nil)
+            let marked = preview(texts.result, original: texts.original)
+            print("LONG \(name) diff \(diff) 표시 없음 \(plain) 표시 \(marked)")
+            // 시뮬레이터의 디버그 빌드에서 잰다. 멈춘 것처럼 느껴지는 1초를 넘기지 않아야 한다.
+            XCTAssertLessThan(marked, .seconds(1), name)
+
+            let textView = try XCTUnwrap(find("ai-result") as? UITextView)
+            XCTAssertEqual(markedWords(textView).count, 2000 / changed)
+            // 새 결과는 앞의 결과를 어디까지 내렸든 맨 위부터 보인다.
+            XCTAssertEqual(textView.contentOffset.y, -textView.adjustedContentInset.top, accuracy: 1, name)
+
+            // 손가락으로 밀 수 있는 높이(contentSize)가 마지막 줄까지 닿아야 한다.
+            XCTAssertGreaterThanOrEqual(textView.contentSize.height + 1, textView.caretRect(for: textView.endOfDocument).maxY)
+            let bottom = textView.contentSize.height - textView.bounds.height
+            XCTAssertGreaterThan(bottom, 1000)
+            var steps: [Duration] = []
+            for step in 1...40 {
+                steps.append(ContinuousClock().measure {
+                    textView.setContentOffset(CGPoint(x: 0, y: Double(step) * 8), animated: false)
+                    textView.layoutIfNeeded()
+                    CATransaction.flush()
+                })
+            }
+            let median = steps.sorted()[steps.count / 2]
+            print("LONG \(name) 스크롤 한 걸음 중앙값 \(median) 최대 \(steps.max()!)")
+            XCTAssertLessThan(median, .milliseconds(16), name)
+            textView.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+            textView.layoutIfNeeded()
+            let last = textView.caretRect(for: textView.endOfDocument)
+            XCTAssertTrue(textView.bounds.intersects(last), "\(last) \(textView.bounds)")
+        }
+    }
+
+    func testMarkedPreviewIsOneAccessibilityElement() throws {
+        view.ai = .preview(title: "다듬기", text: "어이가 없네요 정말", original: "어의가 없네요 정말")
+        view.layoutIfNeeded()
+        let textView = try XCTUnwrap(find("ai-result") as? UITextView)
+        XCTAssertTrue(textView.isAccessibilityElement)
+        XCTAssertEqual(textView.accessibilityLabel, "AI 결과")
+        XCTAssertEqual(textView.accessibilityValue, "어이가 없네요 정말")
+        XCTAssertEqual(accessibilityIDs().filter { $0 == "ai-result" }.count, 1)
+    }
+
+    func testMarksAreDrawnInEveryTheme() throws {
+        let window = try show()
+        defer { window.isHidden = true }
+        for theme in KeyboardTheme.allCases {
+            for dark in [false, true] {
+                view.theme = theme
+                window.overrideUserInterfaceStyle = dark ? .dark : .light
+                let name = "\(theme.title) \(dark ? "어두움" : "밝음")"
+                _ = preview("어이가 없네요 정말", original: "어의가 없네요 정말")
+                let textView = try XCTUnwrap(find("ai-result") as? UITextView)
+                let mark = theme.colors(dark: dark).mark.resolvedColor(with: textView.traitCollection)
+                XCTAssertGreaterThan(pixels(of: mark, in: textView), 30, name)
+                _ = preview("어이가 없네요 정말", original: nil)
+                XCTAssertEqual(pixels(of: mark, in: textView), 0, name)
+            }
+        }
+    }
+
+    private func show() throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = view.frame
+        window.addSubview(view)
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    /// 그려진 화면에서 `color`와 거의 같은 점의 수.
+    private func pixels(of color: UIColor, in target: UIView) -> Int {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: target.bounds, format: format).image { _ in
+            target.drawHierarchy(in: target.bounds, afterScreenUpdates: true)
+        }.cgImage!
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8,
+                                bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: nil)
+        let want = [r, g, b].map { Int(($0 * 255).rounded()) }
+        return stride(from: 0, to: bytes.count, by: 4).count { i in
+            bytes[i + 3] > 250 && (0..<3).allSatisfy { abs(Int(bytes[i + $0]) - want[$0]) <= 6 }
         }
     }
 
