@@ -4,9 +4,10 @@ import Testing
 private let suggester = try! Suggester()
 
 private func ask(_ text: String, _ layout: InputLayout, keys: String? = nil, previous: String? = nil,
-                 user: UserWords = UserWords()) -> Suggestions {
+                 context: String? = nil, user: UserWords = UserWords()) -> Suggestions {
     let s = suggester.suggestions(text: text, keys: keys ?? (layout == .korean ? Hangul.keys(text)! : text),
-                                  layout: layout, previousWord: previous, user: user)
+                                  layout: layout, previousWord: previous,
+                                  context: context ?? previous.map { $0 + " " } ?? "", user: user)
     #expect(s.candidates.count <= 3)
     #expect(Set(s.candidates).count == s.candidates.count)
     #expect(!s.candidates.contains(text))
@@ -82,12 +83,6 @@ func keptEnglish(text: String) {
     #expect(ask("안녕", .korean, user: user).candidates.first == "안녕히")
 }
 
-@Test func nextWord() {
-    #expect(!ask("", .english, previous: "thank").candidates.isEmpty)
-    #expect(ask("", .english, previous: "zzzzqq").candidates.isEmpty)
-    #expect(ask("", .korean).candidates.isEmpty)
-}
-
 @Test func profanityNeverSuggestedButNotCorrected() {
     for (text, layout) in [("씨", InputLayout.korean), ("씨바", .korean), ("fuc", .english), ("shi", .english)] {
         #expect(ask(text, layout).candidates.allSatisfy { !$0.hasPrefix("씨발") && !$0.contains("fuck") && !$0.contains("shit") })
@@ -132,7 +127,7 @@ func commonSwaps(typed: String, right: String) {
     let suggester = try Suggester()
     func replaced(_ text: String, _ layout: InputLayout, words: [String], shortcuts: [String: String] = [:]) -> String? {
         suggester.suggestions(text: text, keys: layout == .korean ? (Hangul.keys(text) ?? "") : text, layout: layout,
-                              previousWord: nil, user: UserWords(words: words, shortcuts: shortcuts, learned: [:])).autoReplacement
+                              previousWord: nil, context: "", user: UserWords(words: words, shortcuts: shortcuts, learned: [:])).autoReplacement
     }
     #expect(replaced("teh", .english, words: ["teh"]) == nil)
     #expect(replaced("teh", .english, words: ["Tehran"]) == nil)

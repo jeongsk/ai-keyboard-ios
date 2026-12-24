@@ -1,6 +1,8 @@
 // 측정: swift build -c release && .build/release/measure <명령> <인자>
 //   clean|typo|complete <문장 파일> <ko|en>   문장 파일은 tools/split.py가 만든다
 //   speed <문장 파일 ko> <문장 파일 en>
+//   next <ko|en> <글 파일...>                 다음 단어 상위 1·3개. 글 파일은 tools/split_next.py가 만든다
+//   learn <ko|en> <글 파일...>                사용자 학습 전후의 다음 단어 상위 1·3개(모의)
 //   demo <tools/sentences.txt>
 import Foundation
 import Suggester
@@ -90,8 +92,9 @@ nonisolated var suggester: Suggester { if shared == nil { shared = try! Suggeste
 nonisolated(unsafe) var checked = 0
 nonisolated(unsafe) var violations = 0
 
-func ask(_ text: String, _ keys: String, _ language: String, _ previous: String?, _ user: UserWords = .init()) -> Suggestions {
-    let s = suggester.suggestions(text: text, keys: keys, layout: language == "ko" ? .korean : .english, previousWord: previous, user: user)
+func ask(_ text: String, _ keys: String, _ language: String, _ previous: String?, _ user: UserWords = .init(), context: String? = nil) -> Suggestions {
+    let s = suggester.suggestions(text: text, keys: keys, layout: language == "ko" ? .korean : .english, previousWord: previous,
+                                  context: context ?? previous.map { $0 + " " } ?? "", user: user)
     checked += 1
     if s.candidates.count > 3 || Set(s.candidates).count != s.candidates.count || s.candidates.contains(text)
         || (s.autoReplacement != nil && s.candidates.first != s.autoReplacement) { violations += 1 }
@@ -164,8 +167,10 @@ case "typo":
 case "complete":
     let language = arguments[3]
     let list = try words(arguments[2], language).words.prefix(4000)
-    var half = 0, halfTotal = 0, saved = 0, total = 0
+    var half = 0, halfTotal = 0, saved = 0, total = 0, sentence = ""
     for (word, previous) in list {
+        if previous == nil { sentence = "" }
+        defer { sentence += word + " " }
         let key = language == "ko" ? keys(word) : word
         let n = key.count
         total += n + 1
@@ -174,13 +179,17 @@ case "complete":
             // i == 0은 다음 낱말 추천
             let prefix = String(key.prefix(i))
             let text = language == "ko" ? compose(prefix) : prefix
-            let hit = text == word || ask(text, prefix, language, previous).candidates.contains(word)
+            let hit = text == word || ask(text, prefix, language, previous, context: sentence).candidates.contains(word)
             if i == n / 2, n >= 2 { halfTotal += 1; if hit { half += 1 } }
             if hit, !found, text != word { saved += n - i; found = true }
             if found, i >= n / 2 { break }
         }
     }
     print("complete \(language): 절반에서 후보 3개 안 \(rate(half, halfTotal)) | 절약한 키 \(rate(saved, total))")
+case "next":
+    for path in arguments.dropFirst(3) { try measureNext(path, arguments[2]) }
+case "learn":
+    for path in arguments.dropFirst(3) { try measureLearning(path, arguments[2]) }
 case "speed":
     func footprint() -> Double {
         var info = task_vm_info_data_t()
@@ -208,7 +217,8 @@ case "speed":
         times.reserveCapacity(100_000)
         func time(_ text: String, _ key: String, _ layout: InputLayout, _ previous: String?) {
             start = clock.now
-            _ = fresh.suggestions(text: text, keys: key, layout: layout, previousWord: previous, user: words)
+            _ = fresh.suggestions(text: text, keys: key, layout: layout, previousWord: previous,
+                                  context: previous.map { $0 + " " } ?? "", user: words)
             times.append(ms(clock.now - start))
         }
         time("", "", .korean, "오늘")
@@ -224,6 +234,21 @@ case "speed":
             let (typed, _) = typo(Array(word), "en", &random)
             time(typed, typed, .english, previous)
         }
+        // 다음 단어: 1,000자 앞글과 이어 쓴 말 20개까지 본다.
+        var nextTimes: [Double] = []
+        for (list, layout) in [(ko, InputLayout.korean), (en, .english)] {
+            var text = ""
+            let followers = UserWords(followers: Dictionary(list.suffix(20).map { ($0.word, 3) }, uniquingKeysWith: +))
+            for (word, _) in list.prefix(3000) {
+                text = String((text + word + " ").suffix(1000))
+                start = clock.now
+                _ = fresh.suggestions(text: "", keys: "", layout: layout, previousWord: word, context: text, user: followers)
+                nextTimes.append(ms(clock.now - start))
+            }
+        }
+        nextTimes.sort()
+        print(String(format: "next speed(앞글 1,000자) %d회 평균 %.3f ms, p99 %.3f ms, 최대 %.3f ms", nextTimes.count,
+                     nextTimes.reduce(0, +) / Double(nextTimes.count), nextTimes[nextTimes.count * 99 / 100], nextTimes.last!))
         let long = String(repeating: "dkssud", count: 6) + "dkss"
         time(compose(long), long, .korean, nil)
         time(long, long, .english, nil)
@@ -236,10 +261,10 @@ case "demo":
     for line in try String(contentsOfFile: arguments[2], encoding: .utf8).split(separator: "\n") {
         let tokens = line.split(separator: " ").map(String.init)
         let language = tokens[0].first!.isASCII ? "en" : "ko"
-        var previous: String?, cells: [String] = []
+        var previous: String?, before = "", cells: [String] = []
         for word in tokens {
             let key = language == "ko" ? keys(word) : word
-            let start = previous == nil ? [] : ask("", "", language, previous).candidates
+            let start = ask("", "", language, previous, context: before).candidates
             let n = max(1, key.count / 2)
             let prefix = String(key.prefix(n))
             let text = language == "ko" ? compose(prefix) : prefix
@@ -247,6 +272,7 @@ case "demo":
             let end = ask(word, key, language, previous)
             cells.append("\(word): 다음[\(start.joined(separator: ","))] \(text)→[\(middle.joined(separator: ","))]" + (end.autoReplacement.map { " 자동:\($0)" } ?? ""))
             previous = word
+            before += word + " "
         }
         print("- " + cells.joined(separator: " | "))
     }

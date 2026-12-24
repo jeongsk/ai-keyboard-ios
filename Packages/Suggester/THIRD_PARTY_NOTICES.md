@@ -289,4 +289,16 @@ https://creativecommons.org/licenses/by-sa/4.0/
 ## Tatoeba, CC BY 2.0 FR (ko*.bin, en*.bin의 빈도·다음 낱말·대소문자)
 
 https://tatoeba.org 의 기여자들. https://creativecommons.org/licenses/by/2.0/fr/
-바꾼 점: 낱말 횟수와 두 낱말 이음 횟수만 담았다. 문장은 넣지 않았다.
+바꾼 점: 낱말 횟수와 두세 낱말 이음의 확률만 담았다. 문장은 넣지 않았다.
+
+## 다음 낱말 표에 더 쓴 자료 (ko_next.bin, en_next.bin)
+
+모두 낱말 이음의 확률로만 바꿔 담았고 문장은 넣지 않았다. ko_next.bin은 CC BY-SA 4.0이다.
+
+- Chatbot_data, MIT, Copyright (c) 2018(원문에 이름 없음, 저장소 주인 songys). 허가 문구는 위 Araso의 MIT와 같다. https://github.com/songys/Chatbot_data
+- Naver sentiment movie corpus(NSMC), CC0 1.0. https://github.com/e9t/nsmc
+- KLUE(STS, NLI), CC BY-SA 4.0. https://github.com/KLUE-benchmark/KLUE
+- KorNLI(카카오브레인, MultiNLI 번역), CC BY-SA 4.0. https://github.com/kakaobrain/kor-nlu-datasets
+- OpenAssistant Conversations(OASST1), Apache License 2.0. https://huggingface.co/datasets/OpenAssistant/oasst1
+
+https://creativecommons.org/licenses/by-sa/4.0/ · https://www.apache.org/licenses/LICENSE-2.0

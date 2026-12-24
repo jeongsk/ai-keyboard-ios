@@ -6,12 +6,12 @@ final class SuggestionEngine: Sendable {
 
     init() throws { suggester = try Suggester() }
 
-    func suggest(text: String, keys: String, korean: Bool, previousWord: String?,
-                 words: [String], shortcuts: [String: String], learned: [String: Int])
+    func suggest(text: String, keys: String, korean: Bool, previousWord: String?, context: String,
+                 words: [String], shortcuts: [String: String], learned: [String: Int], followers: [String: Int])
         -> (autoReplacement: String?, candidates: [String]) {
         let result = suggester.suggestions(text: text, keys: keys, layout: korean ? .korean : .english,
-                                           previousWord: previousWord,
-                                           user: UserWords(words: words, shortcuts: shortcuts, learned: learned))
+                                           previousWord: previousWord, context: context,
+                                           user: UserWords(words: words, shortcuts: shortcuts, learned: learned, followers: followers))
         return (result.autoReplacement, result.candidates)
     }
 }

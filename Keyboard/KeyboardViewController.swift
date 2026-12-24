@@ -6,7 +6,9 @@ import LanguageDetector
 #endif
 
 // 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다.
-// 예외는 셋: 되돌린 단어(예외 목록), 사용자가 켠 경우의 자주 쓰는 단어와 횟수, 최근 쓴 이모지.
+// 예외는 넷: 되돌린 단어(예외 목록), 자주 쓰는 단어와 횟수, 이어 쓴 두 단어와 횟수, 최근 쓴 이모지.
+// 단어와 조합은 "자주 쓰는 단어 기억하기"가 켜져 있고 민감한 칸이 아닐 때만 저장한다.
+// 조합으로 쓴 내용을 일부 짐작할 수 있으므로 문장, 차례, 시각은 저장하지 않는다.
 // AI 요청도 사용자가 다듬기·말투·번역을 누를 때만 외부로 보낸다.
 final class KeyboardViewController: UIInputViewController {
     private let keyboard = KeyboardView()
@@ -28,6 +30,7 @@ final class KeyboardViewController: UIInputViewController {
     private var suggestionTask: Task<Void, Never>?
     private var userDictionary = UserDictionary()
     private var learned: [String: Int] = [:]
+    private var pairs = LearnedPairs()
     /// 텍스트 대치와 연락처 이름. 메모리에만 둔다.
     private var lexiconWords: [String] = []
     private var lexiconShortcuts: [String: String] = [:]
@@ -93,6 +96,8 @@ final class KeyboardViewController: UIInputViewController {
             let store = SharedSettings.userStore
             storeQueue.async { store.retract(word) }
         }
+        session.onPair = { [unowned self] in learnPair($0, $1) }
+        session.onRetractPair = { [unowned self] in retractPair($0, $1) }
         // 응답은 배경 큐에서 오므로 주 액터에 묶이지 않게 한다.
         requestSupplementaryLexicon { @Sendable [weak self] lexicon in
             let entries = lexicon.entries.map { (input: $0.userInput, text: $0.documentText) }
@@ -120,6 +125,7 @@ final class KeyboardViewController: UIInputViewController {
         // 앱에서 고친 사전은 다음에 뜰 때 반영한다.
         userDictionary = SharedSettings.userStore.dictionary
         learned = SharedSettings.learning ? SharedSettings.userStore.learned : [:]
+        loadPairs()
         applyUserWords()
         configure()
     }
@@ -452,11 +458,12 @@ final class KeyboardViewController: UIInputViewController {
                 let words = userDictionary.words + lexiconWords
                 let shortcuts = session.shortcuts
                 let learned = SharedSettings.learning ? self.learned : [:]
+                let followers = word.text.isEmpty ? followers(of: word.previous) : [:]
                 suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                     if Task.isCancelled { return }
                     let result = engine.suggest(text: word.query, keys: word.keys, korean: word.layout == .korean,
-                                                previousWord: word.previous,
-                                                words: words, shortcuts: shortcuts, learned: learned)
+                                                previousWord: word.previous, context: word.context,
+                                                words: words, shortcuts: shortcuts, learned: learned, followers: followers)
                     let restore = { (text: String) in
                         capitalizeNext ? text.prefix(1).uppercased() + text.dropFirst() : word.restore(text)
                     }
@@ -782,6 +789,36 @@ final class KeyboardViewController: UIInputViewController {
         learned[word, default: 0] += 1
         let store = SharedSettings.userStore
         storeQueue.async { store.record(word) }
+    }
+
+    private func learnPair(_ previous: String, _ word: String) {
+        guard allowsLearning else { return }
+        pairs.record(previous, word)
+        let store = SharedSettings.userStore
+        storeQueue.async { store.recordPair(previous, word) }
+    }
+
+    private func retractPair(_ previous: String, _ word: String) {
+        guard allowsLearning else { return }
+        pairs.retract(previous, word)
+        let store = SharedSettings.userStore
+        storeQueue.async { store.retractPair(previous, word) }
+    }
+
+    private func followers(of previous: String?) -> [String: Int] {
+        guard SharedSettings.learning, let previous else { return [:] }
+        return pairs.followers(of: previous)
+    }
+
+    /// 앞서 넣은 저장이 끝난 뒤 읽는다.
+    private func loadPairs() {
+        pairs = LearnedPairs()
+        guard SharedSettings.learning else { return }
+        let store = SharedSettings.userStore
+        storeQueue.async { [weak self] in
+            let pairs = store.pairs
+            Task { @MainActor in self?.pairs = pairs }
+        }
     }
 
     private func loadSuggester() {

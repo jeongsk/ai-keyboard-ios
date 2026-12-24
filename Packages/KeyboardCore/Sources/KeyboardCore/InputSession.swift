@@ -37,6 +37,8 @@ public final class InputSession {
         public let previous: String?
         /// 첫 글자만 자동 대문자가 된 영어 단어.
         public let autoCapitalized: Bool
+        /// 단어 사이일 때 커서 앞의 글(이전 문장 포함). 다음 단어 예측에만 쓰고 저장하지 않는다.
+        public let context: String
 
         /// 추천기에 넘길 글. 대문자로 시작하면 고유명사로 보므로 자동 대문자는 내려서 넘긴다.
         public var query: String { autoCapitalized ? text.lowercased() : text }
@@ -66,6 +68,13 @@ public final class InputSession {
     public var onWord: ((String) -> Void)?
     /// 끝난 단어를 되돌렸을 때.
     public var onRetractWord: ((String) -> Void)?
+    /// 이 키보드로 한 문장 안에서 이어 쓴 두 단어(앞, 뒤). 글 칸에 원래 있던 글은 넘기지 않는다.
+    public var onPair: ((String, String) -> Void)?
+    public var onRetractPair: ((String, String) -> Void)?
+    /// 이 키보드로 방금 끝낸 단어. 문장이 끝나거나 다른 곳으로 옮기면 nil.
+    private var lastTyped: String?
+    /// 마지막으로 끝낸 단어의 앞 단어. 되돌릴 때 같은 조합을 뺀다.
+    private var pairedWith: String?
     /// 가장 최근에 계산한 교정. 지금 단어와 정확히 같을 때만 쓴다.
     private var correction: (word: Word, replacement: String)?
     /// 후보를 눌러 넣은 띄어쓰기가 바로 앞에 있다.
@@ -158,6 +167,7 @@ public final class InputSession {
     private static let staleWindow = 0.3
     private static let recentLimit = 80
     private static let expectedLimit = 300
+    private static let contextLimit = 1000
 
     private enum Context { case current, stale, unknown, external }
 
@@ -236,6 +246,7 @@ public final class InputSession {
            let last = expected.dropLast().last, last.isLetter || last.isNumber || ")\"'”’".contains(last) {
             lastConversion = nil
             lastWasSpace = false
+            lastTyped = nil
             delete()
             insert(". ")
             keyDone()
@@ -281,6 +292,7 @@ public final class InputSession {
         onException?(done.original)
         onRetractWord?(done.converted)
         onWord?(done.original)
+        replaceTyped(done.converted, with: done.original)
         previous = layout
         lastWasSpace = false
         clearWord()
@@ -337,6 +349,7 @@ public final class InputSession {
                                word: target.isSelection ? nil : savedWord(source: target.source))
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
         rewriteUndo = undo
+        lastTyped = nil
         clearWord()
         lastConversion = nil
         deletedLine = nil
@@ -405,7 +418,14 @@ public final class InputSession {
         if text.isEmpty, let last = expected.last, !last.isWhitespace { return nil }
         let first = units.first
         let automatic = layout == .english && first.map { $0.keys != $0.text && $0.keys == $0.text.lowercased() } ?? false
-        return Word(text: text, keys: wordKeys, layout: layout, previous: previousWord, autoCapitalized: automatic)
+        return Word(text: text, keys: wordKeys, layout: layout, previous: previousWord, autoCapitalized: automatic,
+                    context: text.isEmpty ? predictionContext : "")
+    }
+
+    /// 글 칸이 우리가 아는 것보다 긴 앞글을 주면 그만큼 더 본다.
+    private var predictionContext: String {
+        guard let actual = client.contextBefore, actual.count > expected.count, actual.hasSuffix(expected) else { return expected }
+        return String(actual.suffix(Self.contextLimit))
     }
 
     /// 배경에서 계산한 교정을 받는다.
@@ -440,6 +460,7 @@ public final class InputSession {
             guard canRewrite(word, state) else { return }
             for _ in word { delete() }
         }
+        let before = typedBefore(expected[...])
         insert(candidate)
         insert(" ")
         lastConversion = nil
@@ -448,6 +469,7 @@ public final class InputSession {
         clearWord()
         autoSpace = true
         onWord?(candidate)
+        finishTyped(candidate, after: before)
         keyDone()
     }
 
@@ -488,6 +510,7 @@ public final class InputSession {
             onExceptionRemoved?(done.original)
             onRetractWord?(done.original)
             onWord?(done.converted)
+            replaceTyped(done.original, with: done.converted)
         }
         keyDone()
     }
@@ -598,6 +621,7 @@ public final class InputSession {
 
     private func forget() {
         clearWord()
+        lastTyped = nil
         previous = nil
         lastConversion = nil
         lastWasSpace = false
@@ -744,6 +768,7 @@ public final class InputSession {
         autoSpace = false
         let word = wordText
         let learnable = !word.isEmpty && !tainted
+        let before = typedBefore(expected.dropLast(word.count))
         var final = word
         if replacing, let result = replacement(), canRewrite(word, state) {
             for _ in word { delete() }
@@ -759,8 +784,36 @@ public final class InputSession {
         }
         clearWord()
         correction = nil
-        if learnable { onWord?(final) }
+        if learnable {
+            onWord?(final)
+            finishTyped(final, after: before)
+        } else if !word.isEmpty {
+            lastTyped = nil
+        }
+        if ![" ", ","].contains(text) { lastTyped = nil }
         keyDone()
+    }
+
+    /// `head` 바로 앞이 이 키보드로 끝낸 단어면 그 단어. 사이에는 띄어쓰기와 쉼표만 있을 수 있다.
+    private func typedBefore(_ head: Substring) -> String? {
+        guard let lastTyped, head.last == " " else { return nil }
+        let end = head.lastIndex { $0 != " " && $0 != "," }
+        return end.map { head[...$0].hasSuffix(lastTyped) } == true ? lastTyped : nil
+    }
+
+    private func finishTyped(_ word: String, after before: String?) {
+        if let before { onPair?(before, word) }
+        pairedWith = before
+        lastTyped = word
+    }
+
+    /// 되돌리기로 단어가 바뀌면 조합도 바꾼다.
+    private func replaceTyped(_ old: String, with new: String) {
+        if let pairedWith {
+            onRetractPair?(pairedWith, old)
+            onPair?(pairedWith, new)
+        }
+        if lastTyped != nil { lastTyped = new }
     }
 
     /// 자동 대문자 때문에 달라진 대소문자는 같은 단어로 본다.
