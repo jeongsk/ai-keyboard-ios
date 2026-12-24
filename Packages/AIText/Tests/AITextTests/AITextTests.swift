@@ -222,6 +222,7 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
         #expect(body["max_tokens"] as? Int == 4096)
         #expect(body["temperature"] == nil)
         #expect((body["provider"] as? [String: Any])?["zdr"] as? Bool == true)
+        #expect((body["provider"] as? [String: Any])?["data_collection"] as? String == "deny")
         #expect((body["reasoning"] as? [String: Any])?["effort"] as? String == "none")
         let messages = try #require(body["messages"] as? [[String: Any]])
         #expect(messages.count == 2)

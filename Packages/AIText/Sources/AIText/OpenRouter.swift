@@ -5,7 +5,7 @@ public struct OpenRouterClient: Sendable {
 
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    /// 캐시와 쿠키를 저장하지 않는 기본 전송.
+    /// 캐시와 쿠키를 저장하지 않고 리디렉션을 따라가지 않는 기본 전송. 사용량 조회도 이것을 쓴다.
     public static let defaultTransport: Transport = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -14,11 +14,15 @@ public struct OpenRouterClient: Sendable {
         configuration.httpCookieAcceptPolicy = .never
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 30
-        let session = URLSession(configuration: configuration)
+        return transport(configuration)
+    }()
+
+    static func transport(_ configuration: URLSessionConfiguration) -> Transport {
+        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
         return { request in
             try await session.data(for: request)
         }
-    }()
+    }
 
     private let key: String
     private let model: String
@@ -60,7 +64,7 @@ public struct OpenRouterClient: Sendable {
                     .init(role: "user", content: task.prompt(for: input)),
                 ],
                 maxTokens: 4096,
-                provider: .init(zdr: true),
+                provider: .init(zdr: true, dataCollection: "deny"),
                 reasoning: .init(effort: "none")
             )
         )
@@ -178,14 +182,27 @@ public struct OpenRouterClient: Sendable {
     }
 }
 
+/// 다른 주소로 글과 키를 다시 보내지 않는다. 3xx 응답은 그대로 오류가 된다.
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
 private struct RequestBody: Encodable {
     struct Message: Encodable {
         let role: String
         let content: String
     }
 
+    /// 필드: https://openrouter.ai/docs/guides/routing/provider-selection
     struct Provider: Encodable {
         let zdr: Bool
+        let dataCollection: String
+
+        enum CodingKeys: String, CodingKey {
+            case zdr
+            case dataCollection = "data_collection"
+        }
     }
 
     struct Reasoning: Encodable {
