@@ -22,8 +22,9 @@
 - 사용자 사전: 내 단어는 고치지 않고, 줄임말은 풀어 씀. iOS의 텍스트 대치와 연락처 이름도 참고
 - 지우기 키를 왼쪽으로 밀었다 떼면 커서 앞 한 줄을 지우고, ‘되돌리기’로 복구
 - 지우기 키를 길게 누르면 글자를 지우다가 단어째 지움
-- 키 확대 표시, 키 소리와 진동, 스페이스를 누른 채 커서 이동
+- 키 확대 표시, 키 소리와 진동(켜고 끄기, 세기 3단계), 스페이스를 누른 채 커서 이동
 - 스페이스를 옆으로 밀었다 떼면 한/영 전환. 되돌리면 취소되고, 길게 누르면 커서 이동. 앱 설정에서 끌 수 있음
+- 한/영 키를 길게 누르면 메뉴. 이모지 판(최근 쓴 것, 분류 8개)과 빠른 설정(자동 변환, 교정, 추천, 스페이스 밀기, 진동)을 엶
 - 추천 줄 왼쪽 AI 버튼: 다듬기, 말투(정중하게·친근하게·짧게), 번역(한국어→영어, 그 밖→한국어). 고른 글, 없으면 커서 앞에서 앱이 알려 주는 범위의 글(최대 4,000자)을 고침. Safari는 '전체 선택'을 키보드에 알려 주지 않아 커서 앞 일부만 고칩니다. 선택한 글을 다 읽지 못하면 바꾸지 않고 알림. 긴 글은 한두 문장씩 선택.
 - AI 결과는 자판 자리에 먼저 보여 주고 ‘바꾸기’를 눌러야 바뀜. 다음 키를 치기 전까지 ‘되돌리기’로 원래 글이 돌아옴
 - AI 기본 엔진은 Apple Intelligence(기기 안 처리, 지원 기기에서 켜야 함). 앱의 AI 설정에서 기능별로 OpenRouter를 고를 수 있고 본인 API 키가 필요하며 유료임. 기본 모델은 `anthropic/claude-haiku-5.5`
@@ -82,7 +83,7 @@ open AIKeyboard.xcodeproj
 - `project.yml`의 `DEVELOPMENT_TEAM`과 `com.anpigon.aikeyboard`로 시작하는 번들 ID
 - `project.yml`, `App/SharedSettings.swift`, `App/KeychainStore.swift`의 App Group `group.com.anpigon.aikeyboard`
 
-설치한 뒤 **설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가**에서 ‘AI 키보드’를 고릅니다. 진동, 키보드가 예외 단어와 자주 쓰는 단어를 저장하는 데, OpenRouter를 쓰는 AI 기능에는 ‘전체 접근 허용’이 필요합니다. 입력할 때 지구본 키를 길게 눌러 전환합니다.
+설치한 뒤 **설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가**에서 ‘AI 키보드’를 고릅니다. 진동과 빠른 설정, 키보드가 예외 단어와 자주 쓰는 단어를 저장하는 데, OpenRouter를 쓰는 AI 기능에는 ‘전체 접근 허용’이 필요합니다. 입력할 때 지구본 키를 길게 눌러 전환합니다.
 
 ## 구조
 
@@ -97,6 +98,7 @@ open AIKeyboard.xcodeproj
 | `UITests` | 화면 시험 |
 | `probe` | 키보드 확장에서 무엇이 되는지 재는 시험용 앱 |
 | `site` | 소개 페이지 |
+| `tools` | 이모지 표를 만드는 도구 |
 
 패키지 시험은 각 폴더에서 실행합니다.
 
@@ -109,20 +111,21 @@ open AIKeyboard.xcodeproj
 
 ## 개인정보
 
-OpenRouter를 쓰지 않으면 판별, 추천, 교정은 모두 기기 안에서 하고 친 문장은 기기 밖으로 나가지 않습니다. 친 글과 AI 결과는 로그나 파일에 남기지 않습니다. 다만 다음은 기기 안(App Group)에 저장합니다.
+OpenRouter를 쓰지 않으면 판별, 추천, 교정은 모두 기기 안에서 하고 친 문장은 기기 밖으로 나가지 않습니다. 친 글과 AI 결과는 로그나 파일에 남기지 않습니다. 다만 다음은 기기 안에 저장합니다.
 
 | 저장하는 것 | 언제 | 지우는 법 |
 |---|---|---|
 | 자주 쓰는 단어와 친 횟수(2~30글자의 글자만으로 된 단어, 최대 5,000개) | **기본 켜짐** | 앱의 사용자 사전에서 끄거나, 하나씩 또는 모두 지움 |
 | 사용자 사전의 단어와 줄임말 | 직접 넣었을 때 | 앱의 사용자 사전 |
 | 자동 변환·교정을 되돌린 예외 단어 | 되돌렸을 때 | 앱의 예외 단어 |
+| 최근 쓴 이모지 24개 | 이모지 판에서 넣었을 때 | 이모지 판의 ‘기록 지우기’. 키보드 확장 안에만 저장 |
 | OpenRouter API 키 | 앱의 AI 설정에 넣었을 때 | 앱의 AI 설정에서 지움. 기기 Keychain에만 저장 |
 
 자주 쓰는 단어 기억하기를 끄면 더 저장하지 않습니다. 이미 저장한 것은 지우기 전까지 파일에 남고, 추천에는 쓰지 않습니다.
 
 iOS의 텍스트 대치와 연락처 이름도 받아 와서(`requestSupplementaryLexicon`) 추천과 교정에 씁니다. 메모리에만 두고 목록을 저장하지 않습니다. 다만 직접 친 단어는 연락처 이름과 같아도 자주 쓰는 단어에 셀 수 있습니다.
 
-다음 칸에서는 자주 쓰는 단어와 예외 단어를 저장하지 않습니다. AI 버튼도 없습니다.
+다음 칸에서는 자주 쓰는 단어와 예외 단어, 최근 쓴 이모지를 저장하지 않습니다. AI 버튼도 없습니다.
 
 - 웹 주소, 이메일, 숫자, 전화번호 자판을 쓰는 칸
 - 비밀번호처럼 가려지는 칸, 자동 교정을 끈 칸
@@ -136,6 +139,6 @@ AI 기본 엔진인 Apple Intelligence는 기기 안에서 처리하며 지원 �
 
 직접 작성한 코드는 [MIT](LICENSE)입니다. 한/영 판별 코드와 두벌식 조합 일부는 [Araso](https://github.com/nyttastudio/araso)(MIT)에서 옮겨 줄인 것입니다.
 
-`Packages/LanguageDetector`와 `Packages/Suggester`의 단어 데이터와 시험 자료는 MIT가 아닙니다. SCOWL, FrequencyWords(CC BY-SA 4.0), Tatoeba(CC BY 2.0 FR) 등 각 자료의 조건을 따릅니다. [한/영 판별](Packages/LanguageDetector/THIRD_PARTY_NOTICES.md)과 [추천·교정](Packages/Suggester/THIRD_PARTY_NOTICES.md)의 출처 문서를 확인해 주세요.
+`Packages/LanguageDetector`와 `Packages/Suggester`의 단어 데이터와 시험 자료는 MIT가 아닙니다. SCOWL, FrequencyWords(CC BY-SA 4.0), Tatoeba(CC BY 2.0 FR) 등 각 자료의 조건을 따릅니다. [한/영 판별](Packages/LanguageDetector/THIRD_PARTY_NOTICES.md)과 [추천·교정](Packages/Suggester/THIRD_PARTY_NOTICES.md)의 출처 문서를 확인해 주세요. 이모지 목록은 유니코드 자료(Unicode License v3)로 만들었고 [출처 문서](Packages/KeyboardCore/THIRD_PARTY_NOTICES.md)가 따로 있습니다.
 
 Apple과 관련이 없는 프로젝트입니다.

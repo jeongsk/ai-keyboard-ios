@@ -6,14 +6,15 @@ import LanguageDetector
 #endif
 
 // 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다.
-// 예외는 둘: 되돌린 단어(예외 목록), 사용자가 켠 경우의 자주 쓰는 단어와 횟수.
+// 예외는 셋: 되돌린 단어(예외 목록), 사용자가 켠 경우의 자주 쓰는 단어와 횟수, 최근 쓴 이모지.
 // AI 요청도 사용자가 다듬기·말투·번역을 누를 때만 외부로 보낸다.
 final class KeyboardViewController: UIInputViewController {
     private let keyboard = KeyboardView()
     private lazy var session = InputSession(client: ProxyClient(controller: self))
     private var shift = ShiftState()
-    private let impact = UIImpactFeedbackGenerator(style: .light)
-    private var haptics = false
+    /// 진동을 쓸 수 없거나 껐으면 nil.
+    private var impact: UIImpactFeedbackGenerator?
+    private var impactStrength: HapticStrength?
     private var fieldType: UIKeyboardType?
     private var documentID: UUID?
     private var loadingDetector = false
@@ -63,7 +64,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.onAction = { [unowned self] in handle($0) }
         keyboard.onTouchDown = { [unowned self] in
             UIDevice.current.playInputClick()
-            if haptics { impact.impactOccurred() }
+            tapHaptic()
         }
         keyboard.onCursorMove = { [unowned self] in textDocumentProxy.adjustTextPosition(byCharacterOffset: $0) }
         keyboard.onCursorEnd = { [unowned self] in
@@ -75,12 +76,14 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.canSwipeDelete = { [unowned self] in session.canSwipeDelete }
         keyboard.onLineArm = { [unowned self] armed in
             lineArmed = armed
-            if armed, haptics { impact.impactOccurred() }
+            if armed { tapHaptic() }
             showBar()
         }
         keyboard.onSpaceArm = { [unowned self] armed in
-            if armed, haptics { impact.impactOccurred() }
+            if armed { tapHaptic() }
         }
+        keyboard.onMenuFeedback = { [unowned self] in tapHaptic() }
+        keyboard.onMenu = { [unowned self] in openMenuItem($0) }
         keyboard.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keyboard.state.korean = UserDefaults.standard.object(forKey: "korean") as? Bool ?? true
         session.layout = keyboard.state.korean ? .korean : .english
@@ -111,7 +114,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         session.exceptions = Set(SharedSettings.exceptions)
-        haptics = hasFullAccess && SharedSettings.haptics
+        refreshHaptics()
         fieldType = nil
         session.reset()
         // 앱에서 고친 사전은 다음에 뜰 때 반영한다.
@@ -125,10 +128,17 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         cancelAI()
         if keyboard.ai != .hidden { keyboard.ai = .hidden }
+        keyboard.cover = nil
+        keyboard.closeMenu()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        refreshHaptics()
+        #if DEBUG
+        // 시험용: 진동이 안 울릴 때 전체 접근 여부를 확인한다.
+        UserDefaults.standard.set(hasFullAccess, forKey: "debugFullAccess")
+        #endif
         // 화면 가장자리 키의 터치가 시스템 제스처 때문에 늦어지지 않게 한다.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         loadDetector()
@@ -192,6 +202,8 @@ final class KeyboardViewController: UIInputViewController {
             documentID = identifier
             cancelAI()
             keyboard.ai = .hidden
+            keyboard.cover = nil
+            keyboard.closeMenu()
             session.reset()
             shift.reset()
             capitalizedFor = nil
@@ -339,6 +351,79 @@ final class KeyboardViewController: UIInputViewController {
         state.capsLocked = shift.mode == .locked
         keyboard.state = state
         refreshSuggestions()
+    }
+
+    // MARK: - 진동
+
+    /// 설정과 전체 접근 여부에 맞춘다. 전체 접근이 없으면 iOS가 키보드의 진동을 막는다.
+    private func refreshHaptics() {
+        let strength = hasFullAccess && SharedSettings.haptics ? SharedSettings.hapticStrength : nil
+        if strength != impactStrength {
+            impactStrength = strength
+            impact = strength.map { UIImpactFeedbackGenerator(style: $0.style, view: view) }
+        }
+        impact?.prepare()
+    }
+
+    private func tapHaptic() {
+        impact?.impactOccurred()
+        // 다음 키에서 늦지 않게 미리 깨워 둔다.
+        impact?.prepare()
+    }
+
+    // MARK: - 한/영 키 메뉴
+
+    private func openMenuItem(_ item: KeyboardMenuItem) {
+        dismissAI()
+        switch item {
+        case .emoji: openEmoji()
+        case .settings: openQuickSettings()
+        }
+    }
+
+    private func openQuickSettings() {
+        let current = QuickSettings(autoConvert: SharedSettings.autoConvert, spaceSwipe: SharedSettings.spaceSwipe,
+                                    autoCorrect: SharedSettings.autoCorrect, suggestions: SharedSettings.suggestions,
+                                    haptics: SharedSettings.haptics, hapticStrength: SharedSettings.hapticStrength.rawValue)
+        let panel = QuickSettingsPanel(settings: current, fullAccess: hasFullAccess)
+        panel.onClose = { [unowned self] in keyboard.cover = nil }
+        panel.onChange = { [unowned self] in save($0) }
+        keyboard.cover = panel
+    }
+
+    private func save(_ settings: QuickSettings) {
+        guard hasFullAccess else { return }
+        let defaults = SharedSettings.defaults
+        defaults.set(settings.autoConvert, forKey: SharedSettings.autoConvertKey)
+        defaults.set(settings.spaceSwipe, forKey: SharedSettings.spaceSwipeKey)
+        defaults.set(settings.autoCorrect, forKey: SharedSettings.autoCorrectKey)
+        defaults.set(settings.suggestions, forKey: SharedSettings.suggestionsKey)
+        defaults.set(settings.haptics, forKey: SharedSettings.hapticsKey)
+        defaults.set(settings.hapticStrength, forKey: SharedSettings.hapticStrengthKey)
+        refreshHaptics()
+        configure()
+        tapHaptic()
+    }
+
+    private static let recentEmojiKey = "recentEmoji"
+
+    private func openEmoji() {
+        let recent = UserDefaults.standard.stringArray(forKey: Self.recentEmojiKey) ?? []
+        let panel = EmojiPanel(groups: EmojiCatalog.groups, recent: recent, returnTitle: keyboard.state.korean ? "한글" : "ABC")
+        panel.onTouch = { [unowned self] in
+            UIDevice.current.playInputClick()
+            tapHaptic()
+        }
+        panel.onEmoji = { [unowned self] emoji in
+            handle(.symbol(emoji))
+            guard !isSensitiveField else { return }
+            let recent = UserDefaults.standard.stringArray(forKey: Self.recentEmojiKey) ?? []
+            UserDefaults.standard.set(EmojiCatalog.recent(adding: emoji, to: recent), forKey: Self.recentEmojiKey)
+        }
+        panel.onDelete = { [unowned self] in handle(.backspace) }
+        panel.onClearRecent = { UserDefaults.standard.removeObject(forKey: Self.recentEmojiKey) }
+        panel.onClose = { [unowned self] in keyboard.cover = nil }
+        keyboard.cover = panel
     }
 
     // MARK: - 추천 줄

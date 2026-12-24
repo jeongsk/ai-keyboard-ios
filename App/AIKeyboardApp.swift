@@ -51,6 +51,7 @@ struct AIKeyboardApp: App {
 struct ContentView: View {
     @AppStorage(SharedSettings.autoConvertKey, store: SharedSettings.defaults) private var autoConvert = true
     @AppStorage(SharedSettings.hapticsKey, store: SharedSettings.defaults) private var haptics = true
+    @AppStorage(SharedSettings.hapticStrengthKey, store: SharedSettings.defaults) private var hapticStrength = HapticStrength.medium
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
@@ -58,6 +59,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var exceptions = SharedSettings.exceptions
     @State private var sample = ""
+
+    private func playHaptic() {
+        UIImpactFeedbackGenerator(style: hapticStrength.style).impactOccurred()
+    }
 
     var body: some View {
         NavigationStack {
@@ -83,8 +88,22 @@ struct ContentView: View {
                     Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
-                    Toggle("키 진동", isOn: $haptics)
                 }
+                Section {
+                    Toggle("키 진동", isOn: $haptics)
+                    if haptics {
+                        Picker("진동 세기", selection: $hapticStrength) {
+                            ForEach(HapticStrength.allCases, id: \.self) { Text($0.title) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("hapticStrength")
+                        Button("진동 시험") { playHaptic() }
+                            .accessibilityIdentifier("testHaptic")
+                    }
+                } footer: {
+                    Text("키보드 진동은 ‘전체 접근 허용’이 켜져 있어야 울립니다. ‘진동 시험’도 울리지 않으면 설정 › 사운드 및 햅틱에서 ‘시스템 햅틱’을 확인하세요.")
+                }
+                .onChange(of: hapticStrength) { playHaptic() }
                 Section {
                     NavigationLink("사용자 사전") { UserDictionaryView() }
                         .accessibilityIdentifier("userDictionary")

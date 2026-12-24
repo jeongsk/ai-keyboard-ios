@@ -187,6 +187,8 @@ final class TypingTests: XCTestCase {
         let toggle = app.switches["한/영 자동 변환"]
         func flip() {
             app.swipeUp()
+            // 설정이 길어 토글을 지나쳤으면 조금 되돌아간다.
+            if !toggle.waitForExistence(timeout: 1) || !toggle.isHittable { app.swipeDown(velocity: .slow) }
             toggle.switches.firstMatch.tap()
             app.terminate()
             app.launch()
