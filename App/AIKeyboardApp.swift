@@ -5,27 +5,46 @@ import SwiftUI
 struct AIKeyboardApp: App {
     init() {
         #if DEBUG
-        // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다.
-        if ProcessInfo.processInfo.arguments.contains("-reset") {
+        let arguments = ProcessInfo.processInfo.arguments
+        // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
+        if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.learningKey, SharedSettings.exceptionsKey] {
+                        SharedSettings.learningKey, SharedSettings.exceptionsKey,
+                        SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
+                        SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
                 SharedSettings.defaults.removeObject(forKey: key)
             }
             SharedSettings.userStore.save(UserDictionary())
             SharedSettings.userStore.removeAllLearned()
+        }
+        // 시험용 AI 결과. "-aiStub" 바로 뒤 값을 쓴다.
+        if let index = arguments.firstIndex(of: "-aiStub"), index + 1 < arguments.count {
+            SharedSettings.aiStub = arguments[index + 1]
         }
         #endif
     }
 
     var body: some Scene {
         WindowGroup {
-            // 시험용 입력 칸 화면. launch argument로만 보인다.
-            if ProcessInfo.processInfo.arguments.contains("-fields") {
-                FieldsView()
-            } else {
-                ContentView()
+            Group {
+                // 시험용 입력 칸 화면. launch argument로만 보인다.
+                if ProcessInfo.processInfo.arguments.contains("-fields") {
+                    FieldsView()
+                } else {
+                    ContentView()
+                }
             }
+            .preferredColorScheme(forceLight ? .light : nil)
         }
+    }
+
+    /// 시험용: 시스템이 어두워도 이 창만 밝게 강제한다.
+    private var forceLight: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-forceLight")
+        #else
+        false
+        #endif
     }
 }
 
@@ -67,6 +86,8 @@ struct ContentView: View {
                 Section {
                     NavigationLink("사용자 사전") { UserDictionaryView() }
                         .accessibilityIdentifier("userDictionary")
+                    NavigationLink("AI") { AISettingsView() }
+                        .accessibilityIdentifier("aiSettings")
                 }
                 Section {
                     if exceptions.isEmpty {

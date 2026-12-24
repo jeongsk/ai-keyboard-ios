@@ -1,3 +1,4 @@
+import AIText
 import KeyboardCore
 import UIKit
 #if canImport(LanguageDetector)
@@ -6,6 +7,7 @@ import LanguageDetector
 
 // 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다.
 // 예외는 둘: 되돌린 단어(예외 목록), 사용자가 켠 경우의 자주 쓰는 단어와 횟수.
+// AI 요청도 사용자가 다듬기·말투·번역을 누를 때만 외부로 보낸다.
 final class KeyboardViewController: UIInputViewController {
     private let keyboard = KeyboardView()
     private lazy var session = InputSession(client: ProxyClient(controller: self))
@@ -32,6 +34,13 @@ final class KeyboardViewController: UIInputViewController {
     private var showsUndo = false
     private var lineArmed = false
     private var undoTimer: Timer?
+    /// AI 요청은 한 번에 하나만 둔다. 요청 번호가 다르면 늦게 온 결과를 버린다.
+    private var aiTask: Task<Void, Never>?
+    private var aiRequestID = 0
+    /// 결과를 받은 뒤 '바꾸기'까지 메모리에만 둔다.
+    private var aiTarget: InputSession.RewriteTarget?
+    private var aiResult: String?
+    private var aiLastTask: AITask?
     /// 파일 읽기·쓰기는 키 입력 밖에서 차례대로 한다.
     private let storeQueue = DispatchQueue(label: "user-store", qos: .utility)
 
@@ -60,6 +69,7 @@ final class KeyboardViewController: UIInputViewController {
             update()
         }
         keyboard.onBar = { [unowned self] in tapBar($0) }
+        keyboard.onAI = { [unowned self] in handleAI($0) }
         keyboard.canSwipeDelete = { [unowned self] in session.canSwipeDelete }
         keyboard.onLineArm = { [unowned self] armed in
             lineArmed = armed
@@ -106,6 +116,12 @@ final class KeyboardViewController: UIInputViewController {
         configure()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        cancelAI()
+        if keyboard.ai != .hidden { keyboard.ai = .hidden }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // 화면 가장자리 키의 터치가 시스템 제스처 때문에 늦어지지 않게 한다.
@@ -123,11 +139,15 @@ final class KeyboardViewController: UIInputViewController {
         super.textDidChange(textInput)
         session.textDidChange()
         configure()
+        checkAIAfterTextChange()
     }
 
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
         session.textDidChange()
+        checkAIAfterTextChange()
+        // 선택한 글이 생기면 되돌리기 칸을 숨긴다.
+        showBar()
     }
 
     /// 글 칸에 맞춘다. 칸이 바뀌었을 때만 판을 새로 고른다.
@@ -139,6 +159,8 @@ final class KeyboardViewController: UIInputViewController {
         if type != fieldType || identifier != documentID {
             fieldType = type
             documentID = identifier
+            cancelAI()
+            keyboard.ai = .hidden
             session.reset()
             shift.reset()
             capitalizedFor = nil
@@ -164,7 +186,8 @@ final class KeyboardViewController: UIInputViewController {
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
         session.shortcutsEnabled = !plain
         state.returnType = proxy.returnKeyType ?? .default
-        keyboard.overrideUserInterfaceStyle = proxy.keyboardAppearance == .dark ? .dark : .unspecified
+        // 밝은·어두운 모양은 시스템이 키보드 전체에 전달하는 trait을 그대로 따른다.
+        // keyboardAppearance는 늦게 바뀌어, 그 값으로 덮으면 배경은 밝은데 키만 어두워진다.
         keyboard.state = state
         update()
     }
@@ -206,6 +229,10 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         #endif
+        // 메뉴가 열려 있으면 키를 누르는 순간 닫고, 그 키는 그대로 입력한다.
+        if keyboard.ai == .menu || keyboard.ai == .tones {
+            keyboard.ai = .button
+        }
         var state = keyboard.state
         var converts = false
         switch action {
@@ -334,20 +361,26 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 바뀔 글이 있으면 [친 글, 바뀔 글, 다른 후보], 방금 바꿨으면 왼쪽에 되돌리기, 그 밖에는 후보 셋.
     private func showBar() {
+        syncAI()
+        let hasSelection = !(textDocumentProxy.selectedText ?? "").isEmpty
         let done = session.lastConversion
-        if done == nil { showsUndo = false }
+        if done == nil || hasSelection { showsUndo = false }
         var items: [BarItem?] = []
         // 줄 지우기의 안내와 되돌리기는 추천을 끄는 칸에서도 보인다.
         let lineItem: BarItem? = lineArmed ? BarItem(text: "놓으면 한 줄 지우기", style: .message)
-            : session.deletedLine != nil ? BarItem(text: "되돌리기", style: .undo) : nil
+            : session.deletedLine != nil && !hasSelection ? BarItem(text: "되돌리기", style: .undo) : nil
         if isPlainField {
             barItems = [lineItem]
             keyboard.showBar(lineItem.map { [$0] })
             return
         }
+        let rewriteItem: BarItem? = canUndoRewrite ? BarItem(text: "되돌리기", style: .undo) : nil
         let shown = session.suggestionsEnabled ? candidates : []
+        // 우선순위: 한 줄 지우기 안내 > AI 되돌리기 > 줄 지우기 되돌리기 > 변환 되돌리기.
         if let lineItem, lineItem.style == .message {
             items = [lineItem]
+        } else if let rewriteItem {
+            items = [rewriteItem] + shown.prefix(2).map { BarItem(text: $0) }
         } else if let lineItem {
             items = [lineItem] + shown.prefix(2).map { BarItem(text: $0) }
         } else if showsUndo, let done {
@@ -363,12 +396,24 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.showBar(items)
     }
 
+    private var canUndoRewrite: Bool {
+        (textDocumentProxy.selectedText ?? "").isEmpty && session.canUndoRewrite
+    }
+
     private func tapBar(_ index: Int) {
         guard index < barItems.count, let item = barItems[index] else { return }
         UIDevice.current.playInputClick()
         switch item.style {
         case .undo:
-            if session.deletedLine != nil { session.restoreDeletedLine() } else { session.undo() }
+            // 선택한 글이 있으면 되돌리지 않는다.
+            guard (textDocumentProxy.selectedText ?? "").isEmpty else { return }
+            if session.canUndoRewrite {
+                session.undoRewrite()
+            } else if session.deletedLine != nil {
+                session.restoreDeletedLine()
+            } else {
+                session.undo()
+            }
         case .message: return
         case .typed: session.keepTyped()
         case .normal, .replacement: session.accept(item.text)
@@ -376,6 +421,164 @@ final class KeyboardViewController: UIInputViewController {
         candidates = []
         requested = nil
         update()
+    }
+
+    // MARK: - AI 줄
+
+    private var aiAllowed: Bool {
+        SharedSettings.aiEnabled && !isSensitiveField
+    }
+
+    private func syncAI() {
+        guard aiAllowed else {
+            cancelAI()
+            if keyboard.ai != .hidden { keyboard.ai = .hidden }
+            return
+        }
+        if keyboard.ai == .hidden { keyboard.ai = .button }
+    }
+
+    /// 요청을 무르고 결과·바꿀 글을 메모리에서 지운다.
+    private func cancelAI() {
+        aiRequestID &+= 1
+        aiTask?.cancel()
+        aiTask = nil
+        aiTarget = nil
+        aiResult = nil
+        aiLastTask = nil
+    }
+
+    private func dismissAI() {
+        cancelAI()
+        keyboard.ai = aiAllowed ? .button : .hidden
+    }
+
+    private func handleAI(_ action: AIBarAction) {
+        switch action {
+        case .open:
+            guard aiAllowed else {
+                keyboard.ai = .hidden
+                return
+            }
+            cancelAI()
+            keyboard.ai = .menu
+        case .close:
+            dismissAI()
+        case .refine:
+            startAI(.refine)
+        case .tones:
+            guard aiAllowed else {
+                keyboard.ai = .hidden
+                return
+            }
+            keyboard.ai = .tones
+        case .tone(let index):
+            guard AITone.allCases.indices.contains(index) else { return }
+            startAI(.tone(AITone.allCases[index]))
+        case .translate:
+            startAI(.translate)
+        case .retry:
+            guard let task = aiLastTask else { return }
+            startAI(task)
+        case .apply:
+            applyAI()
+        }
+    }
+
+    private func startAI(_ task: AITask) {
+        guard aiAllowed else {
+            syncAI()
+            return
+        }
+        aiTask?.cancel()
+        aiRequestID &+= 1
+        let request = aiRequestID
+        aiResult = nil
+        aiLastTask = task
+        guard let target = session.rewriteTarget(selection: textDocumentProxy.selectedText) else {
+            aiTarget = nil
+            aiTask = nil
+            keyboard.ai = .failed(title: task.title, message: AIError.emptyInput.message)
+            return
+        }
+        aiTarget = target
+        keyboard.ai = .loading(title: task.title)
+        let engine = SharedSettings.aiEngine(for: task)
+        let input = target.text
+        let fullAccess = hasFullAccess
+        aiTask = Task { [weak self] in
+            do {
+                let result = try await AIService.run(task: task, input: input, engine: engine,
+                                                     hasFullAccess: fullAccess)
+                self?.finishAI(result, task: task, request: request)
+            } catch is CancellationError {
+                // 취소는 조용히 넘긴다.
+            } catch {
+                self?.failAI(error, task: task, request: request)
+            }
+        }
+    }
+
+    private func finishAI(_ result: String, task: AITask, request: Int) {
+        guard request == aiRequestID, aiAllowed, aiTarget != nil else { return }
+        aiTask = nil
+        aiResult = result
+        keyboard.ai = .preview(title: task.title, text: result)
+    }
+
+    private func failAI(_ error: Error, task: AITask, request: Int) {
+        guard request == aiRequestID, aiAllowed else { return }
+        if error is CancellationError { return }
+        aiTask = nil
+        aiResult = nil
+        let message = (error as? AIError)?.message ?? AIError.badResponse.message
+        keyboard.ai = .failed(title: task.title, message: message)
+    }
+
+    private func applyAI() {
+        guard aiAllowed, let target = aiTarget, let result = aiResult else { return }
+        let title = aiLastTask?.title ?? "AI"
+        guard session.rewrite(target, with: result, selection: textDocumentProxy.selectedText) else {
+            aiResult = nil
+            aiTarget = nil
+            keyboard.ai = .failed(title: title, message: "글이 바뀌어 바꿀 수 없어요. 다시 시도해 주세요.")
+            return
+        }
+        // 적용하면 결과는 메모리에서 지운다.
+        cancelAI()
+        keyboard.ai = .button
+        candidates = []
+        requested = nil
+        suggestionTask?.cancel()
+        update()
+    }
+
+    /// 패널이 떠 있는 동안 글 칸 알림이 와도 내용이 그대로면 닫지 않는다.
+    private func checkAIAfterTextChange() {
+        guard keyboard.ai.coversKeyboard else { return }
+        guard aiAllowed else {
+            cancelAI()
+            keyboard.ai = .hidden
+            return
+        }
+        if let target = aiTarget {
+            guard aiTargetStillMatches(target) else {
+                dismissAI()
+                return
+            }
+        } else if session.rewriteTarget(selection: textDocumentProxy.selectedText) != nil {
+            dismissAI()
+        }
+    }
+
+    private func aiTargetStillMatches(_ target: InputSession.RewriteTarget) -> Bool {
+        let selection = textDocumentProxy.selectedText
+        if target.isSelection {
+            return selection == target.source
+        }
+        guard (selection ?? "").isEmpty else { return false }
+        guard let current = session.rewriteTarget(selection: selection) else { return false }
+        return !current.isSelection && current.source == target.source
     }
 
     // MARK: - 사용자 단어

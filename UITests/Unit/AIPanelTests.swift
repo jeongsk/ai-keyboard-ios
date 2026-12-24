@@ -1,0 +1,275 @@
+import UIKit
+import XCTest
+
+/// AI 줄: 상태별 버튼과 폭, 그리고 패널이 자판 접근성·터치를 막는지 본다.
+@MainActor
+final class AIPanelTests: XCTestCase {
+    private var view: KeyboardView!
+    private var actions: [KeyAction] = []
+    private final class Finger {}
+
+    override func setUp() async throws {
+        view = KeyboardView()
+        view.frame = CGRect(x: 0, y: 0, width: 402, height: KeyboardView.height)
+        view.layoutIfNeeded()
+        actions = []
+        view.onAction = { [unowned self] in actions.append($0) }
+    }
+
+    private func find(_ id: String, in root: UIView? = nil) -> UIView? {
+        let root = root ?? view!
+        if root.accessibilityIdentifier == id { return root }
+        for child in root.subviews {
+            if let found = find(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    private func visible(_ element: UIView) -> Bool {
+        var current: UIView? = element
+        while let node = current {
+            if node.isHidden || node.alpha < 0.01 { return false }
+            current = node.superview
+        }
+        return true
+    }
+
+    private func shows(_ id: String) -> Bool {
+        guard let element = find(id) else { return false }
+        return visible(element)
+    }
+
+    private func accessibilityIDs() -> [String] {
+        (view.accessibilityElements ?? []).compactMap { ($0 as? UIView)?.accessibilityIdentifier }
+    }
+
+    private func frameInView(_ id: String) -> CGRect? {
+        guard let element = find(id) else { return nil }
+        return element.convert(element.bounds, to: view)
+    }
+
+    private func labels(withText text: String) -> [UILabel] {
+        var found: [UILabel] = []
+        func walk(_ node: UIView) {
+            if let label = node as? UILabel, label.text == text, visible(label) { found.append(label) }
+            for child in node.subviews { walk(child) }
+        }
+        walk(view)
+        return found
+    }
+
+    private func activityIndicator() -> UIActivityIndicatorView? {
+        func walk(_ node: UIView) -> UIActivityIndicatorView? {
+            if let spinner = node as? UIActivityIndicatorView { return spinner }
+            for child in node.subviews {
+                if let found = walk(child) { return found }
+            }
+            return nil
+        }
+        return walk(view)
+    }
+
+    private func keyCenter(_ id: String) -> CGPoint {
+        guard let key = find(id), let parent = key.superview else { return .zero }
+        return view.convert(key.center, from: parent)
+    }
+
+    func testHiddenKeepsFullWidthSuggestionBar() {
+        XCTAssertFalse(shows("ai-open"))
+        view.showBar([BarItem(text: "가"), BarItem(text: "나"), BarItem(text: "다")])
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("candidate-0"))
+        XCTAssertEqual(find("candidate-0")?.superview?.frame,
+                       CGRect(x: 0, y: 0, width: 402, height: KeyboardView.barHeight))
+        let first = frameInView("candidate-0")
+        XCTAssertEqual(first?.minX ?? -1, 4, accuracy: 0.01)
+        XCTAssertEqual(first?.width ?? -1, 402 / 3 - 8, accuracy: 0.01)
+        let second = frameInView("candidate-1")
+        XCTAssertEqual(second?.minX ?? -1, 402 / 3 + 4, accuracy: 0.01)
+    }
+
+    func testButtonPlacesOpenButtonAndDividesRest() {
+        view.showBar([BarItem(text: "가"), BarItem(text: "나"), BarItem(text: "다")])
+        view.ai = .button
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("ai-open"))
+        XCTAssertEqual(find("ai-open")?.accessibilityLabel, "AI")
+        let open = frameInView("ai-open")
+        XCTAssertEqual(open?.width ?? -1, 40, accuracy: 0.01)
+        XCTAssertEqual(open?.height ?? -1, KeyboardView.barHeight, accuracy: 0.01)
+        XCTAssertEqual(find("candidate-0")?.superview?.frame,
+                       CGRect(x: 40, y: 0, width: 362, height: KeyboardView.barHeight))
+        let first = frameInView("candidate-0")
+        let second = frameInView("candidate-1")
+        let third = frameInView("candidate-2")
+        XCTAssertEqual(first?.minX ?? -1, 44, accuracy: 0.01)
+        XCTAssertEqual(first?.width ?? -1, 362 / 3 - 8, accuracy: 0.01)
+        XCTAssertEqual(second?.minX ?? -1, 40 + 362 / 3 + 4, accuracy: 0.01)
+        XCTAssertEqual(second?.width ?? -1, first?.width ?? -2, accuracy: 0.01)
+        XCTAssertEqual(third?.maxX ?? -1, 398, accuracy: 1.01)
+        XCTAssertTrue(accessibilityIDs().contains("ai-open"))
+        XCTAssertTrue(accessibilityIDs().contains("r"))
+        XCTAssertFalse(shows("ai-refine"))
+    }
+
+    func testMenuAndToneButtonsKeepKeyboard() {
+        view.showBar([BarItem(text: "가")])
+        view.ai = .menu
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("ai-open"))
+        XCTAssertFalse(shows("candidate-0"))
+        XCTAssertTrue(shows("ai-close"))
+        XCTAssertTrue(shows("ai-refine"))
+        XCTAssertTrue(shows("ai-tones"))
+        XCTAssertTrue(shows("ai-translate"))
+        XCTAssertEqual((find("ai-refine") as? UIButton)?.title(for: .normal), "다듬기")
+        XCTAssertEqual((find("ai-tones") as? UIButton)?.title(for: .normal), "말투")
+        XCTAssertEqual((find("ai-translate") as? UIButton)?.title(for: .normal), "번역")
+        XCTAssertTrue(accessibilityIDs().contains("r"))
+        XCTAssertTrue(accessibilityIDs().contains("ai-refine"))
+
+        view.ai = .tones
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("ai-refine"))
+        XCTAssertTrue(shows("ai-close"))
+        XCTAssertEqual((find("ai-tone-0") as? UIButton)?.title(for: .normal), "정중하게")
+        XCTAssertEqual((find("ai-tone-1") as? UIButton)?.title(for: .normal), "친근하게")
+        XCTAssertEqual((find("ai-tone-2") as? UIButton)?.title(for: .normal), "짧게")
+        XCTAssertTrue(accessibilityIDs().contains("ai-tone-2"))
+        XCTAssertTrue(accessibilityIDs().contains("r"))
+    }
+
+    func testLoadingCoversKeyboardAndShowsSpinner() {
+        view.showBar([BarItem(text: "가")])
+        view.ai = .loading(title: "다듬기")
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("ai-close"))
+        XCTAssertFalse(shows("ai-retry"))
+        XCTAssertFalse(shows("ai-apply"))
+        XCTAssertFalse(labels(withText: "다듬기").isEmpty)
+        XCTAssertFalse(labels(withText: "만드는 중…").isEmpty)
+        XCTAssertEqual(activityIndicator()?.isAnimating, true)
+        let ids = accessibilityIDs()
+        XCTAssertTrue(ids.contains("ai-close"))
+        XCTAssertFalse(ids.contains("r"))
+        XCTAssertFalse(ids.contains("space"))
+        XCTAssertFalse(ids.contains("delete"))
+    }
+
+    func testPreviewShowsResultAndApply() {
+        let result = "첫 문장입니다.\n둘째 문장입니다."
+        view.ai = .preview(title: "다듬기", text: result)
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("ai-close"))
+        XCTAssertTrue(shows("ai-retry"))
+        XCTAssertTrue(shows("ai-result"))
+        XCTAssertTrue(shows("ai-apply"))
+        guard let textView = find("ai-result") as? UITextView else {
+            return XCTFail("결과는 UITextView여야 한다")
+        }
+        XCTAssertEqual(textView.text, result)
+        XCTAssertFalse(textView.isEditable)
+        XCTAssertFalse(textView.isSelectable)
+        XCTAssertTrue(textView.isScrollEnabled)
+        XCTAssertEqual(textView.font?.pointSize, 17)
+        XCTAssertEqual((find("ai-apply") as? UIButton)?.title(for: .normal), "바꾸기")
+        XCTAssertEqual((find("ai-retry") as? UIButton)?.title(for: .normal), "다시")
+        XCTAssertFalse(labels(withText: "다듬기").isEmpty)
+        let ids = accessibilityIDs()
+        XCTAssertTrue(ids.contains("ai-result"))
+        XCTAssertTrue(ids.contains("ai-apply"))
+        XCTAssertTrue(ids.contains("ai-retry"))
+        XCTAssertFalse(ids.contains("r"))
+        XCTAssertFalse(ids.contains("space"))
+    }
+
+    func testFailedShowsMessageAndRetry() {
+        view.ai = .failed(title: "다듬기", message: "잠시 후 다시 시도해 주세요.")
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("ai-close"))
+        XCTAssertTrue(shows("ai-retry"))
+        XCTAssertTrue(shows("ai-error"))
+        XCTAssertFalse(shows("ai-apply"))
+        XCTAssertFalse(shows("ai-result"))
+        XCTAssertEqual((find("ai-error") as? UILabel)?.text, "잠시 후 다시 시도해 주세요.")
+        let ids = accessibilityIDs()
+        XCTAssertTrue(ids.contains("ai-error"))
+        XCTAssertTrue(ids.contains("ai-retry"))
+        XCTAssertFalse(ids.contains("r"))
+    }
+
+    func testPanelBlocksKeyTouches() {
+        view.ai = .preview(title: "다듬기", text: "고친 글")
+        let point = keyCenter("r")
+        XCTAssertNotEqual(view.hitTest(point, with: nil)?.accessibilityIdentifier, "r")
+        let finger = Finger()
+        view.touchDown(ObjectIdentifier(finger), at: point)
+        view.touchUp(ObjectIdentifier(finger))
+        XCTAssertEqual(actions, [])
+
+        view.ai = .button
+        view.touchDown(ObjectIdentifier(finger), at: point)
+        view.touchUp(ObjectIdentifier(finger))
+        XCTAssertEqual(actions, [.letter("r")])
+    }
+
+    func testPanelHidesKeysAndGlobeThenRestores() {
+        view.state.needsGlobe = true
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("r"))
+        XCTAssertTrue(shows("globe"))
+
+        view.ai = .loading(title: "다듬기")
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("r"))
+        XCTAssertFalse(shows("globe"))
+
+        // 패널이 떠 있는 동안 폭이 바뀌어 자판을 다시 만들어도 숨김을 유지한다.
+        view.frame = CGRect(x: 0, y: 0, width: 375, height: KeyboardView.height)
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("r"))
+        XCTAssertFalse(shows("globe"))
+
+        view.ai = .button
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("r"))
+        XCTAssertTrue(shows("globe"))
+
+        view.state.needsGlobe = false
+        view.ai = .preview(title: "다듬기", text: "고친 글")
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("r"))
+        XCTAssertFalse(shows("globe"))
+        view.ai = .hidden
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("r"))
+        XCTAssertFalse(shows("globe"))
+    }
+
+    func testOpeningPanelReleasesHeldShift() {
+        let shift = Finger()
+        view.touchDown(ObjectIdentifier(shift), at: keyCenter("shift"))
+        view.ai = .loading(title: "다듬기")
+        view.touchUp(ObjectIdentifier(shift))
+        XCTAssertEqual(actions, [.shift, .shiftRelease])
+    }
+
+    func testOpeningPanelCancelsHeldKeyAndStopsDeleteRepeat() {
+        let held = Finger()
+        view.touchDown(ObjectIdentifier(held), at: keyCenter("r"))
+        view.ai = .loading(title: "다듬기")
+        view.touchUp(ObjectIdentifier(held))
+        view.ai = .button
+        view.touchUp(ObjectIdentifier(held))
+        XCTAssertEqual(actions, [])
+
+        let delete = Finger()
+        view.touchDown(ObjectIdentifier(delete), at: keyCenter("delete"))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        let typed = actions
+        XCTAssertTrue(typed.contains(.backspace), "반복 삭제가 시작되어야 한다")
+        view.ai = .failed(title: "다듬기", message: "잠시 후 다시 시도해 주세요.")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        XCTAssertEqual(actions, typed, "패널이 뜨면 반복 삭제가 멈춘다")
+    }
+}

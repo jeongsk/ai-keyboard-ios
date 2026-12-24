@@ -149,7 +149,18 @@ final class BarTests: XCTestCase {
         app.textFields["shortcut"].typeText("omw")
         app.textFields["phrase"].tap()
         app.textFields["phrase"].typeText("on my way")
-        app.buttons["saveShortcut"].tap()
+        let save = app.buttons["saveShortcut"]
+        let header = app.staticTexts["줄임말"]
+        let top = app.keys["q"].frame.minY - 60
+        var pulls = 0
+        while save.frame.maxY > top && pulls < 4 && header.frame.minY >= 0 {
+            // 머리글을 잡아 키보드에 가린 버튼을 위로 끌어 올린다.
+            let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)))
+            pulls += 1
+        }
+        XCTAssertLessThanOrEqual(save.frame.maxY, top)
+        save.tap()
         XCTAssertTrue(app.staticTexts["omw"].waitForExistence(timeout: 3))
         screenshot("dictionary")
         relaunch()

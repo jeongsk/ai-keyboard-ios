@@ -17,6 +17,8 @@ packages:
     path: Packages/LanguageDetector
   Suggester:
     path: Packages/Suggester
+  AIText:
+    path: Packages/AIText
 targets:
   AIKeyboard:
     type: application
@@ -42,10 +44,11 @@ targets:
     dependencies:
       - target: Keyboard
       - package: KeyboardCore
+      - package: AIText
   Keyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, App/SharedSettings.swift]
+    sources: [Keyboard, App/SharedSettings.swift, App/KeychainStore.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.keyboard
@@ -72,6 +75,7 @@ targets:
       - package: KeyboardCore
       - package: LanguageDetector
       - package: Suggester
+      - package: AIText
   AIKeyboardUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -88,7 +92,11 @@ targets:
   AIKeyboardTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [UITests/Unit, Keyboard/KeyboardView.swift]
+    sources:
+      - path: UITests/Unit
+      - path: Keyboard/KeyboardView.swift
+      - path: Keyboard/AIPanel.swift
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.unittests

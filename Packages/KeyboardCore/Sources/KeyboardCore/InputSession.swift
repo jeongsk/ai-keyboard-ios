@@ -93,6 +93,31 @@ public final class InputSession {
         public let trailing: String
     }
 
+    /// AI 결과로 바꿀 글과 앞뒤 공백·줄바꿈.
+    public struct RewriteTarget: Equatable, Sendable {
+        public let text: String
+        public let leading: String
+        public let trailing: String
+        public let isSelection: Bool
+
+        public init(text: String, leading: String, trailing: String, isSelection: Bool) {
+            self.text = text
+            self.leading = leading
+            self.trailing = trailing
+            self.isSelection = isSelection
+        }
+
+        public var source: String { leading + text + trailing }
+    }
+
+    private struct RewriteUndo {
+        let source: String
+        let inserted: String
+        let prefix: String
+    }
+    /// 마지막 rewrite를 되돌리기 위한 정보. 메모리에만 둔다.
+    private var rewriteUndo: RewriteUndo?
+
     /// 단어에서 조합이 끝난 글자들.
     private var units: [(keys: String, text: String)] = []
     private var syllable = Syllable()
@@ -175,6 +200,7 @@ public final class InputSession {
     }
 
     public func space() {
+        rewriteUndo = nil
         // 스페이스 두 번이면 마침표
         sync()
         deletedLine = nil
@@ -202,6 +228,7 @@ public final class InputSession {
     public func newline() { boundary("\n") }
 
     public func backspace() {
+        rewriteUndo = nil
         deletedLine = nil
         press = nil
         lastWasSpace = false
@@ -241,6 +268,81 @@ public final class InputSession {
         return true
     }
 
+    // MARK: - AI 결과로 바꾸기
+
+    /// 바꿀 범위를 찾는다. 상태는 바꾸지 않는다.
+    public func rewriteTarget(selection: String?) -> RewriteTarget? {
+        let isSelection: Bool
+        let source: String
+        if let selection, !selection.isEmpty {
+            isSelection = true
+            source = selection
+        } else {
+            isSelection = false
+            guard let context = client.contextBefore, !context.isEmpty else { return nil }
+            source = context
+        }
+        guard let first = source.firstIndex(where: { !$0.isWhitespace }),
+              let last = source.lastIndex(where: { !$0.isWhitespace }) else { return nil }
+        let leading = String(source[..<first])
+        let text = String(source[first...last])
+        let trailing = String(source[source.index(after: last)...])
+        return RewriteTarget(text: text, leading: leading, trailing: trailing, isSelection: isSelection)
+    }
+
+    /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다.
+    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?) -> Bool {
+        let actual = client.contextBefore ?? ""
+        let base: String
+        let deleteCount: Int
+        if target.isSelection {
+            guard let selection, !selection.isEmpty, selection == target.source else { return false }
+            base = limited(actual)
+            deleteCount = 0
+        } else {
+            guard (selection ?? "").isEmpty, client.contextBefore == target.source else { return false }
+            base = ""
+            deleteCount = target.source.count
+        }
+        let inserted = target.leading + result + target.trailing
+        let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base)
+        applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
+        rewriteUndo = undo
+        clearWord()
+        lastConversion = nil
+        deletedLine = nil
+        press = nil
+        autoSpace = false
+        lastWasSpace = false
+        correction = nil
+        return true
+    }
+
+    /// 마지막 rewrite를 되돌릴 수 있는지.
+    public var canUndoRewrite: Bool {
+        guard let undo = rewriteUndo,
+              let actual = client.contextBefore, !actual.isEmpty else { return false }
+        return actual.hasSuffix(undo.inserted) || undo.inserted.hasSuffix(actual)
+    }
+
+    /// 마지막 rewrite를 원래 글로 되돌린다.
+    @discardableResult
+    public func undoRewrite() -> Bool {
+        guard let undo = rewriteUndo, canUndoRewrite else { return false }
+        let actual = client.contextBefore ?? ""
+        applyRewrite(delete: undo.inserted.count, insert: undo.source,
+                     result: undo.prefix + undo.source, before: actual)
+        rewriteUndo = nil
+        clearWord()
+        lastConversion = nil
+        deletedLine = nil
+        press = nil
+        autoSpace = false
+        lastWasSpace = false
+        correction = nil
+        return true
+    }
+
     // MARK: - 추천
 
     /// 추천을 계산할 단어. 커서가 단어 중간이거나 추천할 수 없는 곳이면 nil.
@@ -266,6 +368,7 @@ public final class InputSession {
 
     /// 친 그대로 확정하고 이번에는 바꾸지 않는다.
     public func keepTyped() {
+        rewriteUndo = nil
         guard !wordText.isEmpty else { return }
         boundary(" ", replacing: false)
         autoSpace = true
@@ -273,6 +376,7 @@ public final class InputSession {
 
     /// 후보를 눌렀다. 치던 단어를 바꾸고(없으면 넣고) 띄어쓴다.
     public func accept(_ candidate: String) {
+        rewriteUndo = nil
         let state = sync()
         deletedLine = nil
         press = nil
@@ -298,6 +402,7 @@ public final class InputSession {
 
     /// 지우기 키를 누른 순간의 지우기. 문맥이 있고 선택된 글이 없으면 무를 수 있게 기억한다.
     public func pressDelete(hasSelection: Bool = false) {
+        rewriteUndo = nil
         sync()
         let readable = !(client.contextBefore ?? "").isEmpty
         let snapshot = PressState(expected: expected, units: units, syllable: syllable, tainted: tainted,
@@ -337,6 +442,7 @@ public final class InputSession {
     /// 커서 앞에서 바로 앞 줄바꿈까지 지운다(줄바꿈은 남긴다). 줄 맨 앞이면 그 줄바꿈 하나만.
     /// 문맥이 없으면 하지 않고, 잘려 오면 읽힌 만큼만 지운다.
     public func deleteLine() {
+        rewriteUndo = nil
         press = nil
         let state = sync()
         guard let actual = client.contextBefore, !actual.isEmpty else { return }
@@ -371,6 +477,7 @@ public final class InputSession {
 
     /// 지우기를 오래 눌렀을 때: 뒤 공백과 앞 단어를 함께 지운다. 문맥이 없으면 한 글자만.
     public func deleteWord() {
+        rewriteUndo = nil
         let state = sync()
         lastConversion = nil
         lastWasSpace = false
@@ -426,6 +533,7 @@ public final class InputSession {
 
     /// 커서 이동, 글 칸 전환 등.
     public func reset() {
+        rewriteUndo = nil
         forget()
         expected = client.contextBefore ?? ""
         recent = []
@@ -494,6 +602,23 @@ public final class InputSession {
         }
     }
 
+    private func limited(_ text: String) -> String {
+        text.count > Self.expectedLimit ? String(text.suffix(Self.expectedLimit)) : text
+    }
+
+    /// 여러 글자를 한꺼번에 바꿀 때 문맥과 늦게 온 문맥 목록을 맞춘다.
+    private func applyRewrite(delete count: Int, insert text: String, result: String, before: String) {
+        if count > 0 {
+            for _ in 0..<count { client.deleteBackward() }
+        }
+        client.insertText(text)
+        let after = limited(result)
+        let prior = limited(before)
+        expected = after
+        recent = prior == after ? [after] : [prior, after]
+        keyDone()
+    }
+
     private func insert(_ text: String) {
         recordStart()
         client.insertText(text)
@@ -522,6 +647,7 @@ public final class InputSession {
     private func keyDone() { lastKeyTime = now() }
 
     private func prepareForKey() {
+        rewriteUndo = nil
         sync()
         lastConversion = nil
         lastWasSpace = false
@@ -556,6 +682,7 @@ public final class InputSession {
     }
 
     private func boundary(_ text: String, replacing: Bool = true) {
+        rewriteUndo = nil
         lastConversion = nil
         lastWasSpace = false
         let state = sync()
@@ -588,3 +715,5 @@ public final class InputSession {
         exceptions.contains { $0.lowercased() == word.lowercased() }
     }
 }
+
+public typealias RewriteTarget = InputSession.RewriteTarget
