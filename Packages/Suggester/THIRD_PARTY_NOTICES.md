@@ -293,12 +293,17 @@ https://tatoeba.org 의 기여자들. https://creativecommons.org/licenses/by/2.
 
 ## 다음 낱말 표에 더 쓴 자료 (ko_next.bin, en_next.bin)
 
-모두 낱말 이음의 확률로만 바꿔 담았고 문장은 넣지 않았다. ko_next.bin은 CC BY-SA 4.0이다.
+바꾼 점: 모두 낱말 이음의 확률로만 바꿔 담았고 문장은 넣지 않았다. 낱말 자리에는 ko.bin·en.bin의 번호만 있다.
+
+- ko_next.bin: Tatoeba, Chatbot_data, NSMC, KLUE, KorNLI로 만들었다. **이 파생 표는 CC BY-SA 4.0이다**(저장소의 MIT가 아니다).
+- en_next.bin: Tatoeba(CC BY 2.0 FR)와 OASST1(Apache License 2.0)로 만들었다. 두 자료의 조건을 따른다.
+
+자료별 출처와 라이선스:
 
 - Chatbot_data, MIT, Copyright (c) 2018(원문에 이름 없음, 저장소 주인 songys). 허가 문구는 위 Araso의 MIT와 같다. https://github.com/songys/Chatbot_data
 - Naver sentiment movie corpus(NSMC), CC0 1.0. https://github.com/e9t/nsmc
 - KLUE(STS, NLI), CC BY-SA 4.0. https://github.com/KLUE-benchmark/KLUE
 - KorNLI(카카오브레인, MultiNLI 번역), CC BY-SA 4.0. https://github.com/kakaobrain/kor-nlu-datasets
-- OpenAssistant Conversations(OASST1), Apache License 2.0. https://huggingface.co/datasets/OpenAssistant/oasst1
+- OpenAssistant Conversations(OASST1, OpenAssistant 기여자들), Apache License 2.0. https://huggingface.co/datasets/OpenAssistant/oasst1
 
-https://creativecommons.org/licenses/by-sa/4.0/ · https://www.apache.org/licenses/LICENSE-2.0
+CC BY-SA 4.0 전문: https://creativecommons.org/licenses/by-sa/4.0/legalcode · Apache License 2.0 전문: [LICENSE-APACHE-2.0.txt](LICENSE-APACHE-2.0.txt)
