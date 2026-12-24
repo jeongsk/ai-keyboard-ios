@@ -67,8 +67,15 @@ final class BarTests: XCTestCase {
     }
 
     private func openDictionary() {
-        app.swipeUp()
-        app.buttons["userDictionary"].firstMatch.tap()
+        // 설정 줄이 늘어도 키보드에 가리지 않는 곳까지 올린다. 키보드 위에서 끌면 스크롤되지 않는다.
+        let link = app.buttons["userDictionary"].firstMatch
+        for _ in 0..<6 {
+            let bottom = app.keys["q"].exists ? app.keys["q"].frame.minY - 60 : app.frame.maxY - 60
+            if link.exists, link.frame.maxY < bottom { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        link.tap()
         XCTAssertTrue(app.textFields["newWord"].waitForExistence(timeout: 5))
     }
 
