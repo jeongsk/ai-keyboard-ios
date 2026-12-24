@@ -35,12 +35,12 @@ final class ThemePickerUITests: XCTestCase {
         // 자판이 목록을 가리므로 먼저 내린다.
         app.swipeDown(velocity: .fast)
         let link = element("themeSettings")
-        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !link.isHittable { app.swipeUp(velocity: .slow) }
         link.tap()
         let row = element("theme-\(name)")
         XCTAssertTrue(element("theme-standard").waitForExistence(timeout: 5))
         // 아래쪽 행은 스크롤해야 만들어진다.
-        for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
         row.tap()
         XCTAssertTrue(row.isSelected)
         XCTAssertTrue(row.label.contains("시스템 화면을 따름") || row.label.contains("항상"))
@@ -50,7 +50,7 @@ final class ThemePickerUITests: XCTestCase {
         add(attachment)
         app.navigationBars.buttons.firstMatch.tap()
         let field = element("sample")
-        for _ in 0..<4 where !field.isHittable { app.swipeDown() }
+        for _ in 0..<8 where !field.isHittable { app.swipeDown(velocity: .slow) }
     }
 
     /// 써 보기 칸을 눌러 키보드를 띄우고 q 키 왼쪽 위 안쪽의 색을 읽는다.
