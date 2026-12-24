@@ -24,9 +24,15 @@ final class ThemePickerUITests: XCTestCase {
 
         XCTAssertEqual(try keyColor(), [255, 255, 255])
         try choose("navy")
-        XCTAssertEqual(try keyColor(), [0x2D, 0x3A, 0x56])
+        XCTAssertEqual(try keyColor(), [0xFB, 0xFC, 0xFF])
         try choose("sand")
         XCTAssertEqual(try keyColor(), [0xFF, 0xFA, 0xF0])
+        // 테마는 그대로 두고 시스템만 어둡게 바꾼다.
+        app.swipeDown(velocity: .fast)
+        XCUIDevice.shared.appearance = .dark
+        XCTAssertEqual(try keyColor(), [0x46, 0x3B, 0x2D])
+        app.swipeDown(velocity: .fast)
+        XCUIDevice.shared.appearance = .light
         try choose("standard")
         XCTAssertEqual(try keyColor(), [255, 255, 255])
     }
@@ -43,7 +49,6 @@ final class ThemePickerUITests: XCTestCase {
         for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
         row.tap()
         XCTAssertTrue(row.isSelected)
-        XCTAssertTrue(row.label.contains("시스템 화면을 따름") || row.label.contains("항상"))
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "picker-\(name)"
         attachment.lifetime = .keepAlways

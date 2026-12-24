@@ -92,10 +92,54 @@ final class KeyboardThemeTests: XCTestCase {
         XCTAssertNil(KeyboardTheme.standard.colors(dark: false).background)
     }
 
-    func testAppearance() {
-        XCTAssertEqual(KeyboardTheme.allCases.filter { $0.interfaceStyle == .unspecified }, [.standard, .contrast, .sage])
-        XCTAssertEqual(KeyboardTheme.sand.interfaceStyle, .light)
-        XCTAssertEqual(KeyboardTheme.navy.interfaceStyle, .dark)
+    /// 모든 테마는 시스템의 밝음·어두움을 따른다. 순정은 색 표 하나가 알아서 바뀐다.
+    func testEveryThemeFollowsSystemAppearance() throws {
+        for theme in KeyboardTheme.allCases where theme != .standard {
+            let light = try XCTUnwrap(theme.colors(dark: false).background)
+            let dark = try XCTUnwrap(theme.colors(dark: true).background)
+            XCTAssertNotEqual(hex(light), hex(dark), theme.title)
+        }
+        // 전에 한쪽뿐이던 색은 그대로다.
+        XCTAssertEqual(hex(try XCTUnwrap(KeyboardTheme.sand.colors(dark: false).background)), "EADFCB")
+        XCTAssertEqual(hex(try XCTUnwrap(KeyboardTheme.navy.colors(dark: true).background)), "141C2E")
+    }
+
+    /// 자판 배경은 맨 아래에서 시스템 배경으로 흐려진다. 배경 바로 위의 글자(이모지 판, 빠른 설정, AI 패널)는
+    /// 테마 배경 쪽 끝(위의 시험들)뿐 아니라 시스템 배경 쪽 끝에서도 읽혀야 한다.
+    func testTextOnFadedBackgroundStaysReadable() {
+        let direct: [KeyPath<ThemeColors, UIColor>] = [\.text, \.aiText, \.secondaryText, \.hint, \.accent, \.barText]
+        for theme in KeyboardTheme.allCases where theme != .standard {
+            for dark in [false, true] {
+                let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+                let base = blend(systemBackground(dark), over: (0, 0, 0), traits)
+                for role in direct {
+                    let top = blend(theme.colors(dark: dark)[keyPath: role], over: base, traits)
+                    let (a, b) = (luminance(top), luminance(base))
+                    XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), theme == .contrast ? 7 : 4.5,
+                                                "\(theme.title) \(dark ? "어두움" : "밝음") \(role)")
+                }
+            }
+        }
+    }
+
+    /// 맨 아래 가장자리는 시스템 배경에 가깝고, 흐리기 위쪽은 테마 배경 그대로다.
+    func testBackgroundFadesIntoSystemBackground() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: KeyboardView.height)
+        window.overrideUserInterfaceStyle = .light
+        window.backgroundColor = systemBackground(false)
+        let keyboard = KeyboardView()
+        keyboard.theme = .contrast
+        window.addSubview(keyboard)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let above = CGPoint(x: 1, y: KeyboardView.height - ThemeBackground.fadeHeight - 4)
+        let bottom = CGPoint(x: 1, y: KeyboardView.height - 1)
+        XCTAssertEqual(pixel(window, above), "B0B0B8")
+        // 마지막 픽셀의 가운데는 끝보다 조금 위라 완전히 같지는 않다.
+        let red = try XCTUnwrap(Int(pixel(window, bottom).prefix(2), radix: 16))
+        XCTAssertEqual(Double(red), 0xE0, accuracy: 3)
     }
 
     /// 슬라이드 경로는 고른 테마의 강조색이다.
@@ -142,10 +186,15 @@ final class KeyboardThemeTests: XCTestCase {
         XCTAssertEqual(pixel(window, corner), hex(.white))
         for theme in [KeyboardTheme.navy, .sand, .sage, .contrast] {
             keyboard.theme = theme
-            let colors = theme.colors(dark: theme == .navy)
-            XCTAssertEqual(pixel(window, corner), hex(colors.key), theme.title)
-            XCTAssertEqual(pixel(window, gap), hex(try XCTUnwrap(colors.background)), theme.title)
-            XCTAssertEqual(keyboard.traitCollection.userInterfaceStyle, theme == .navy ? .dark : .light, theme.title)
+            // 테마를 둔 채 시스템 밝기만 바꿔도 이미 만든 뷰가 새 색으로 칠해져야 한다.
+            for dark in [false, true, false] {
+                window.overrideUserInterfaceStyle = dark ? .dark : .light
+                let colors = theme.colors(dark: dark)
+                let name = "\(theme.title) \(dark ? "어두움" : "밝음")"
+                XCTAssertEqual(pixel(window, corner), hex(colors.key), name)
+                XCTAssertEqual(pixel(window, gap), hex(try XCTUnwrap(colors.background)), name)
+                XCTAssertEqual(keyboard.traitCollection.userInterfaceStyle, dark ? .dark : .light, name)
+            }
         }
         keyboard.theme = .standard
         XCTAssertEqual(pixel(window, corner), hex(.white))

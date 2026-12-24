@@ -6,16 +6,10 @@ struct ThemeSettingsView: View {
 
     var body: some View {
         Form {
-            ForEach(KeyboardTheme.Appearance.allCases, id: \.self) { appearance in
-                Section {
-                    ForEach(KeyboardTheme.allCases.filter { $0.appearance == appearance }) { row($0) }
-                } header: {
-                    Text(appearance.title)
-                } footer: {
-                    if appearance == KeyboardTheme.Appearance.allCases.last {
-                        Text("키보드가 다음에 뜰 때 바뀝니다. 마이크가 있는 맨 아랫줄은 iOS가 그려서 테마 색이 들어가지 않습니다.")
-                    }
-                }
+            Section {
+                ForEach(KeyboardTheme.allCases) { row($0) }
+            } footer: {
+                Text("밝기는 시스템 화면을 따릅니다. 키보드가 다음에 뜰 때 바뀝니다. 마이크가 있는 맨 아랫줄은 iOS가 그려서 테마 색이 들어가지 않습니다.")
             }
         }
         .navigationTitle("키보드 테마")
@@ -33,10 +27,8 @@ struct ThemeSettingsView: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    if theme.appearance != .dark { ThemePreview(theme: theme, dark: false) }
-                    if theme.appearance != .light { ThemePreview(theme: theme, dark: true) }
-                    // 한쪽뿐인 테마도 미리 보기 크기를 같게 둔다.
-                    if theme.appearance != .system { Color.clear.frame(height: 0) }
+                    ThemePreview(theme: theme, dark: false)
+                    ThemePreview(theme: theme, dark: true)
                 }
             }
             .padding(.vertical, 4)
@@ -44,7 +36,7 @@ struct ThemeSettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(theme.title), \(theme.appearance.title)")
+        .accessibilityLabel(theme.title)
         .accessibilityAddTraits(selected == theme ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("theme-\(theme.rawValue)")
     }

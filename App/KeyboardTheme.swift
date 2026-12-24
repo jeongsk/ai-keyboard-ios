@@ -4,18 +4,6 @@ import UIKit
 enum KeyboardTheme: String, CaseIterable, Identifiable {
     case standard, contrast, sage, sand, navy
 
-    enum Appearance: CaseIterable {
-        case system, light, dark
-
-        var title: String {
-            switch self {
-            case .system: "시스템 화면을 따름"
-            case .light: "항상 밝게"
-            case .dark: "항상 어둡게"
-            }
-        }
-    }
-
     var id: String { rawValue }
 
     var title: String {
@@ -28,30 +16,13 @@ enum KeyboardTheme: String, CaseIterable, Identifiable {
         }
     }
 
-    var appearance: Appearance {
-        switch self {
-        case .standard, .contrast, .sage: .system
-        case .sand: .light
-        case .navy: .dark
-        }
-    }
-
-    /// 항상 한쪽인 테마는 스위치 같은 시스템 색도 그쪽으로 맞춘다.
-    var interfaceStyle: UIUserInterfaceStyle {
-        switch appearance {
-        case .system: .unspecified
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-
     func colors(dark: Bool) -> ThemeColors {
         switch self {
         case .standard: .standard
         case .contrast: dark ? .contrastDark : .contrastLight
         case .sage: dark ? .sageDark : .sageLight
-        case .sand: .sand
-        case .navy: .navy
+        case .sand: dark ? .sandDark : .sandLight
+        case .navy: dark ? .navyDark : .navyLight
         }
     }
 }
@@ -134,12 +105,20 @@ extension ThemeColors {
         text: 0xEEF5EE, secondaryText: 0xB9C9BC, barHighlight: 0x44554A, separator: 0x4A5A4E,
         accent: 0x93D3A5, accentText: 0x10251A)
 
-    static let sand = ThemeColors(
+    static let sandLight = ThemeColors(
         background: 0xEADFCB, key: 0xFFFAF0, pressedKey: 0xDECFB5, popup: 0xFFFCF6, menuHighlight: 0xF0D9B8,
         text: 0x3A2E1F, secondaryText: 0x63533D, barHighlight: 0xF8F0E0, separator: 0xC7B798,
         accent: 0x8A4B1F, accentText: 0xFFFFFF)
+    static let sandDark = ThemeColors(
+        background: 0x292219, key: 0x463B2D, pressedKey: 0x574A39, popup: 0x5C4E3B, menuHighlight: 0x87501F,
+        text: 0xF7EEDF, secondaryText: 0xD6C7AB, barHighlight: 0x544735, separator: 0x584A37,
+        accent: 0xEDB47C, accentText: 0x2B1B0A)
 
-    static let navy = ThemeColors(
+    static let navyLight = ThemeColors(
+        background: 0xDAE0EE, key: 0xFBFCFF, pressedKey: 0xC6D0E6, popup: 0xFFFFFF, menuHighlight: 0xCBDBF8,
+        text: 0x141C2E, secondaryText: 0x44516F, barHighlight: 0xF2F5FD, separator: 0xACB8D3,
+        accent: 0x2C5291, accentText: 0xFFFFFF)
+    static let navyDark = ThemeColors(
         background: 0x141C2E, key: 0x2D3A56, pressedKey: 0x3D4C6C, popup: 0x45557A, menuHighlight: 0x2C5291,
         text: 0xEEF2FB, secondaryText: 0xB4C0DA, barHighlight: 0x3A4A6C, separator: 0x3D4B6B,
         accent: 0x8FB8FF, accentText: 0x0E1A33)
