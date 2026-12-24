@@ -280,6 +280,8 @@ final class KeyboardView: UIInputView {
     var onCursorMove: ((Int) -> Void)?
     var onCursorEnd: (() -> Void)?
     var onBar: ((Int) -> Void)?
+    /// AI 줄 버튼. 요청·취소는 컨트롤러가 한다.
+    var onAI: ((AIBarAction) -> Void)?
     /// 지우기를 밀 수 있는지(문맥이 있고 선택한 글이 없을 때).
     var canSwipeDelete: (() -> Bool)?
     /// 줄 지우기 준비 상태가 바뀌었다.
@@ -290,6 +292,18 @@ final class KeyboardView: UIInputView {
 
     var state = KeyboardState() {
         didSet { if state != oldValue { rebuild() } }
+    }
+
+    /// AI 줄 상태. 기본값이면 지금 모양과 같다.
+    var ai: AIBarState = .hidden {
+        didSet {
+            guard ai != oldValue else { return }
+            aiPanel.state = ai
+            if ai.coversKeyboard, !oldValue.coversKeyboard { cancelKeyTouches() }
+            updateKeyVisibility()
+            layoutAI()
+            updateAccessibility()
+        }
     }
 
     private enum Mode {
@@ -317,6 +331,8 @@ final class KeyboardView: UIInputView {
     private var isRepeating = false
     private var cursorTimer: Timer?
     private let bar = SuggestionBar()
+    private let aiPanel = AIPanel()
+    private var showsSuggestionBar = false
     private var builtWidth: CGFloat = 0
 
     init() {
@@ -333,26 +349,43 @@ final class KeyboardView: UIInputView {
         globeButton.accessibilityIdentifier = "globe"
         globeButton.accessibilityLabel = "다음 키보드"
         addSubview(globeButton)
+        aiPanel.onAction = { [weak self] in self?.onAI?($0) }
+        addSubview(aiPanel)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        bar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
         if bounds.width != builtWidth { rebuild() }
+        layoutAI()
+    }
+
+    /// AI 줄과 추천 줄 자리를 상태에 맞춘다. 키 위치와 높이는 건드리지 않는다.
+    private func layoutAI() {
+        aiPanel.frame = bounds
+        bar.frame = ai == .button
+            ? CGRect(x: 40, y: 0, width: max(0, bounds.width - 40), height: Self.barHeight)
+            : CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
+        bar.isHidden = !showsSuggestionBar || ai.hidesSuggestionBar
     }
 
     /// 추천 줄. 키 배치(state)와 따로 바뀌어 키를 다시 만들지 않는다. nil이면 줄을 비운다.
     func showBar(_ items: [BarItem?]?) {
-        bar.isHidden = items == nil
+        showsSuggestionBar = items != nil
         bar.show(items ?? [])
+        layoutAI()
         updateAccessibility()
     }
 
     private func updateAccessibility() {
-        accessibilityElements = (bar.isHidden ? [] : bar.buttons.filter { !$0.isHidden })
-            + keys.compactMap { keyViews[$0.id] } + (state.needsGlobe ? [globeButton] : [])
+        var elements: [Any] = aiPanel.accessibilityItems
+        if !ai.coversKeyboard {
+            elements += (bar.isHidden ? [] : bar.buttons.filter { !$0.isHidden })
+            elements += keys.compactMap { keyViews[$0.id] }
+            if state.needsGlobe { elements.append(globeButton) }
+        }
+        accessibilityElements = elements
     }
 
     // MARK: - 배치
@@ -374,7 +407,15 @@ final class KeyboardView: UIInputView {
             insertSubview(view, at: 0)
             keyViews[key.id] = view
         }
+        updateKeyVisibility()
         updateAccessibility()
+    }
+
+    /// 패널이 자판을 덮으면 키와 지구본을 숨겨 아래 자판이 비쳐 보이지 않게 한다.
+    private func updateKeyVisibility() {
+        let covered = ai.coversKeyboard
+        for view in keyViews.values { view.isHidden = covered }
+        globeButton.isHidden = covered || !state.needsGlobe
     }
 
     private func makeKeys(width: CGFloat) -> [Key] {
@@ -440,7 +481,7 @@ final class KeyboardView: UIInputView {
         keys.append(Key(id: "language", action: .language, frame: bottom(margin + small + gap, small),
                         title: "한/영", fontSize: 14, label: "한영 전환"))
         var spaceX = margin + edge + gap
-        globeButton.isHidden = !state.needsGlobe
+        globeButton.isHidden = ai.coversKeyboard || !state.needsGlobe
         if state.needsGlobe {
             globeButton.frame = bottom(spaceX, small)
             spaceX += small + gap
@@ -481,9 +522,14 @@ final class KeyboardView: UIInputView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard self.point(inside: point, with: event) else { return nil }
+        if let hit = aiPanel.hitTest(convert(point, to: aiPanel), with: event) { return hit }
+        if ai.coversKeyboard { return self }
         if point.y < Self.barHeight {
-            if !bar.isHidden, let button = bar.buttons.first(where: { !$0.isHidden && $0.frame.minX <= point.x && point.x <= $0.frame.maxX }) {
-                return button
+            if !bar.isHidden {
+                let barPoint = convert(point, to: bar)
+                if let button = bar.buttons.first(where: { !$0.isHidden && $0.frame.minX <= barPoint.x && barPoint.x <= $0.frame.maxX }) {
+                    return button
+                }
             }
             return self
         }
@@ -528,6 +574,7 @@ final class KeyboardView: UIInputView {
     }
 
     func touchDown(_ id: TouchID, at point: CGPoint) {
+        guard !ai.coversKeyboard else { return }
         if isCursorMode { return }
         // 앞 키를 누른 채 다음 키를 누르면 앞 키를 바로 입력한다.
         commitPending()
@@ -651,6 +698,39 @@ final class KeyboardView: UIInputView {
     private func release(_ id: TouchID, _ key: Key) {
         keyViews[key.id]?.isPressed = false
         popups.removeValue(forKey: id)?.removeFromSuperview()
+    }
+
+    /// 패널을 열면 진행 중이던 키 입력과 반복 삭제를 멈춘다.
+    private func cancelKeyTouches() {
+        deleteTimer?.invalidate()
+        deleteTimer = nil
+        cursorTimer?.invalidate()
+        cursorTimer = nil
+        isRepeating = false
+        let held = touches
+        touches = [:]
+        for (id, _) in held { popups.removeValue(forKey: id)?.removeFromSuperview() }
+        keyViews.values.forEach {
+            $0.isPressed = false
+            $0.isFaded = false
+        }
+        var swiped = false
+        var armed = false
+        var heldShift = false
+        for touch in held.values {
+            switch touch.mode {
+            case .delete(_, let isSwiping, let isArmed):
+                swiped = swiped || isSwiping
+                armed = armed || (isSwiping && isArmed)
+            case .shift:
+                heldShift = true
+            default:
+                break
+            }
+        }
+        if armed { onLineArm?(false) }
+        if swiped { onAction?(.cancelDelete) }
+        if heldShift { onAction?(.shiftRelease) }
     }
 
     private func startDeleting() {
