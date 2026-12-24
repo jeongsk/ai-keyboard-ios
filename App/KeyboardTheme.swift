@@ -83,8 +83,10 @@ struct ThemeColors: Sendable {
 
 // MARK: - 색
 
-private func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
-    UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+extension UIColor {
+    static func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
 }
 
 private func hex(_ value: UInt32) -> UIColor {
@@ -96,30 +98,31 @@ extension ThemeColors {
     /// 순정(iOS 27) 화면에서 잰 색. 어두운 화면의 키는 배경 위 반투명 흰색이다.
     static let standard = ThemeColors(
         background: nil,
-        key: dynamic(.white, UIColor(white: 1, alpha: 0.163)),
-        pressedKey: dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34)),
-        popup: dynamic(.white, UIColor(white: 0.42, alpha: 1)),
+        key: .dynamic(.white, UIColor(white: 1, alpha: 0.163)),
+        pressedKey: .dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34)),
+        popup: .dynamic(.white, UIColor(white: 0.42, alpha: 1)),
         menuHighlight: .systemBlue.withAlphaComponent(0.35),
         text: .label,
-        aiText: dynamic(UIColor(white: 0, alpha: 0.9), UIColor(white: 1, alpha: 0.9)),
+        aiText: .dynamic(UIColor(white: 0, alpha: 0.9), UIColor(white: 1, alpha: 0.9)),
         secondaryText: .secondaryLabel,
         hint: .tertiaryLabel,
-        barText: dynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6)),
-        barTextHighlighted: dynamic(UIColor(white: 0, alpha: 0.8), .white),
-        barHighlight: dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37)),
+        barText: .dynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6)),
+        barTextHighlighted: .dynamic(UIColor(white: 0, alpha: 0.8), .white),
+        barHighlight: .dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37)),
         separator: .separator,
         accent: .systemBlue,
         accentText: .white)
 
     // 아래 테마는 뒤에 비치는 화면과 관계없이 대비가 일정하도록 모두 불투명한 색을 쓴다.
 
+    /// 고대비는 모든 글자가 7:1 이상이다.
     static let contrastLight = ThemeColors(
-        background: 0x8E8E93, key: 0xFFFFFF, pressedKey: 0xC7C7CC, popup: 0xFFFFFF, menuHighlight: 0xFFD60A,
-        text: 0x000000, secondaryText: 0x111113, barHighlight: 0xFFFFFF, separator: 0x3A3A3C,
+        background: 0xB0B0B8, key: 0xFFFFFF, pressedKey: 0xC7C7CC, popup: 0xFFFFFF, menuHighlight: 0xFFD60A,
+        text: 0x000000, secondaryText: 0x000000, barHighlight: 0xFFFFFF, separator: 0x3A3A3C,
         accent: 0x001F5C, accentText: 0xFFFFFF)
     static let contrastDark = ThemeColors(
-        background: 0x000000, key: 0x5C5C5E, pressedKey: 0x2C2C2E, popup: 0x6C6C70, menuHighlight: 0x0040A0,
-        text: 0xFFFFFF, secondaryText: 0xF2F2F7, barHighlight: 0x5C5C5E, separator: 0xAEAEB2,
+        background: 0x000000, key: 0x3A3A3C, pressedKey: 0x545458, popup: 0x545458, menuHighlight: 0x0040A0,
+        text: 0xFFFFFF, secondaryText: 0xFFFFFF, barHighlight: 0x545458, separator: 0xAEAEB2,
         accent: 0xFFE45C, accentText: 0x000000)
 
     static let sageLight = ThemeColors(

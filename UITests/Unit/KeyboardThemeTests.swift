@@ -68,6 +68,16 @@ final class KeyboardThemeTests: XCTestCase {
         }
     }
 
+    /// 고대비는 이름값을 하도록 모든 쌍이 AAA(7:1) 이상이어야 한다.
+    func testContrastThemeMeetsAAA() {
+        for dark in [false, true] {
+            for pair in Self.pairs {
+                let ratio = contrast(pair.text, on: pair.on, .contrast, dark)
+                XCTAssertGreaterThanOrEqual(ratio, 7, "\(dark ? "어두움" : "밝음") \(pair.name)")
+            }
+        }
+    }
+
     /// 순정 말고는 뒤에 비치는 화면에 따라 대비가 달라지지 않게 불투명해야 한다.
     func testOtherThemesAreOpaque() throws {
         for theme in KeyboardTheme.allCases where theme != .standard {

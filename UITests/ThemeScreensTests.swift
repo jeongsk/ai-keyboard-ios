@@ -19,6 +19,13 @@ final class ThemeScreensTests: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appending(path: "\(name).png"))
     }
 
+    /// 고른 테마가 다음 시험에 남지 않게 순정으로 되돌린다.
+    override func tearDown() async throws {
+        app.terminate()
+        app.launchArguments = ["-reset"]
+        app.launch()
+    }
+
     private func openMenu() {
         app.keys["language"].press(forDuration: 0.8)
         XCTAssertTrue(element("menu-emoji").waitForExistence(timeout: 3))
