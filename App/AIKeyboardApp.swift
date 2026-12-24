@@ -9,7 +9,8 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.spaceSwipeKey, SharedSettings.learningKey, SharedSettings.exceptionsKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
+                        SharedSettings.learningKey, SharedSettings.exceptionsKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
                         SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
                 SharedSettings.defaults.removeObject(forKey: key)
