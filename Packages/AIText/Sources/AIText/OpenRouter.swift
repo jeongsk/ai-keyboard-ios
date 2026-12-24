@@ -23,17 +23,21 @@ public struct OpenRouterClient: Sendable {
     private let key: String
     private let model: String
     private let transport: Transport
+    private let onUsage: @Sendable (AIUsage) -> Void
 
+    /// `onUsage`는 응답에 사용량이 있으면 부른다. 결과를 쓰지 못한 요청도 비용이 들 수 있어 실패해도 부른다.
     public init(
         key: String,
         model: String = OpenRouterClient.defaultModel,
-        transport: @escaping Transport = OpenRouterClient.defaultTransport
+        transport: @escaping Transport = OpenRouterClient.defaultTransport,
+        onUsage: @escaping @Sendable (AIUsage) -> Void = { _ in }
     ) {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.key = trimmedKey
         self.model = trimmedModel.isEmpty ? OpenRouterClient.defaultModel : trimmedModel
         self.transport = transport
+        self.onUsage = onUsage
     }
 
     public func request(_ task: AITask, input: String) throws -> URLRequest {
@@ -67,10 +71,21 @@ public struct OpenRouterClient: Sendable {
         let request = try request(task, input: input)
         try Task.checkCancellation()
 
-        let data: Data
-        let response: URLResponse
+        let (data, response) = try await Self.send(request, with: transport)
+        // 그새 취소했거나 결과가 잘렸어도 비용은 들었으므로 먼저 센다.
+        if let usage = AIUsage(responseBody: data) { onUsage(usage) }
+        try Task.checkCancellation()
+
+        guard let http = response as? HTTPURLResponse else { throw AIError.badResponse }
+        guard http.statusCode == 200 else { throw Self.error(forStatus: http.statusCode) }
+
+        return try Self.parse(data, input: input)
+    }
+
+    /// 전송 오류를 AIError로 바꾼다.
+    static func send(_ request: URLRequest, with transport: Transport) async throws -> (Data, URLResponse) {
         do {
-            (data, response) = try await transport(request)
+            return try await transport(request)
         } catch let error as CancellationError {
             throw error
         } catch let error as URLError {
@@ -89,12 +104,6 @@ public struct OpenRouterClient: Sendable {
         } catch {
             throw AIError.server(0)
         }
-        try Task.checkCancellation()
-
-        guard let http = response as? HTTPURLResponse else { throw AIError.badResponse }
-        guard http.statusCode == 200 else { throw Self.error(forStatus: http.statusCode) }
-
-        return try Self.parse(data, input: input)
     }
 
     private static func error(forStatus code: Int) -> AIError {

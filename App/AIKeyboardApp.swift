@@ -9,7 +9,7 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.spaceSwipeKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
                         SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
@@ -18,6 +18,7 @@ struct AIKeyboardApp: App {
             SharedSettings.userStore.save(UserDictionary())
             SharedSettings.userStore.removeAllLearned()
         }
+        SharedSettings.applyThemeArguments(arguments)
         // 시험용 AI 결과. "-aiStub" 바로 뒤 값을 쓴다.
         if let index = arguments.firstIndex(of: "-aiStub"), index + 1 < arguments.count {
             SharedSettings.aiStub = arguments[index + 1]
@@ -56,6 +57,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
+    @AppStorage(SharedSettings.slideTypingKey, store: SharedSettings.defaults) private var slideTyping = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var exceptions = SharedSettings.exceptions
@@ -91,6 +93,12 @@ struct ContentView: View {
                     Toggle("추천 단어", isOn: $suggestions)
                 }
                 Section {
+                    Toggle("슬라이드 입력", isOn: $slideTyping)
+                        .accessibilityIdentifier("slideTyping")
+                } footer: {
+                    Text("손가락을 떼지 않고 글자 위를 차례로 지나면 단어를 넣습니다. 쌍자음은 shift 없이 같은 키를 지나면 됩니다. 지우기를 한 번 누르면 방금 넣은 단어가 지워집니다. VoiceOver를 켠 동안과 주소·이메일·숫자 칸에서는 쓰지 않습니다.")
+                }
+                Section {
                     Toggle("키 진동", isOn: $haptics)
                     if haptics {
                         Picker("진동 세기", selection: $hapticStrength) {
@@ -106,6 +114,8 @@ struct ContentView: View {
                 }
                 .onChange(of: hapticStrength) { playHaptic() }
                 Section {
+                    NavigationLink("키보드 테마") { ThemeSettingsView() }
+                        .accessibilityIdentifier("themeSettings")
                     NavigationLink("사용자 사전") { UserDictionaryView() }
                         .accessibilityIdentifier("userDictionary")
                     NavigationLink("AI") { AISettingsView() }

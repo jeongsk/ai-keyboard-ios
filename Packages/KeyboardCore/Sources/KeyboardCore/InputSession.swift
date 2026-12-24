@@ -37,6 +37,8 @@ public final class InputSession {
         public let previous: String?
         /// 첫 글자만 자동 대문자가 된 영어 단어.
         public let autoCapitalized: Bool
+        /// 단어 사이일 때 커서 앞의 글(이전 문장 포함). 다음 단어 예측에만 쓰고 저장하지 않는다.
+        public let context: String
 
         /// 추천기에 넘길 글. 대문자로 시작하면 고유명사로 보므로 자동 대문자는 내려서 넘긴다.
         public var query: String { autoCapitalized ? text.lowercased() : text }
@@ -66,6 +68,13 @@ public final class InputSession {
     public var onWord: ((String) -> Void)?
     /// 끝난 단어를 되돌렸을 때.
     public var onRetractWord: ((String) -> Void)?
+    /// 이 키보드로 한 문장 안에서 이어 쓴 두 단어(앞, 뒤). 글 칸에 원래 있던 글은 넘기지 않는다.
+    public var onPair: ((String, String) -> Void)?
+    public var onRetractPair: ((String, String) -> Void)?
+    /// 이 키보드로 방금 끝낸 단어. 문장이 끝나거나 다른 곳으로 옮기면 nil.
+    private var lastTyped: String?
+    /// 마지막으로 끝낸 단어의 앞 단어. 되돌릴 때 같은 조합을 뺀다.
+    private var pairedWith: String?
     /// 가장 최근에 계산한 교정. 지금 단어와 정확히 같을 때만 쓴다.
     private var correction: (word: Word, replacement: String)?
     /// 후보를 눌러 넣은 띄어쓰기가 바로 앞에 있다.
@@ -85,7 +94,19 @@ public final class InputSession {
         let previous: InputLayout?
         let conversion: Conversion?
         let exceptions: Set<String>
+        let slide: Slide?
     }
+
+    /// 슬라이드로 방금 넣은 단어. 다음 키를 치기 전까지만 되돌리거나 다른 후보로 바꿀 수 있다.
+    private struct Slide {
+        let word: String
+        /// 앞에 띄어쓰기를 함께 넣었는지.
+        let spaced: Bool
+        var inserted: String { (spaced ? " " : "") + word + " " }
+    }
+    private var slide: Slide?
+    /// 되돌리지 않은 것이 분명해진 뒤(다음 입력)에 `onWord`로 알린다.
+    private var slideToLearn: String?
 
     public struct Conversion: Equatable, Sendable {
         public let original: String
@@ -158,6 +179,7 @@ public final class InputSession {
     private static let staleWindow = 0.3
     private static let recentLimit = 80
     private static let expectedLimit = 300
+    private static let contextLimit = 1000
 
     private enum Context { case current, stale, unknown, external }
 
@@ -236,6 +258,7 @@ public final class InputSession {
            let last = expected.dropLast().last, last.isLetter || last.isNumber || ")\"'”’".contains(last) {
             lastConversion = nil
             lastWasSpace = false
+            lastTyped = nil
             delete()
             insert(". ")
             keyDone()
@@ -252,6 +275,7 @@ public final class InputSession {
         deletedLine = nil
         press = nil
         lastWasSpace = false
+        if slide != nil, undoSlide() { return }
         autoSpace = false
         if undo() { return }
         sync()
@@ -281,8 +305,74 @@ public final class InputSession {
         onException?(done.original)
         onRetractWord?(done.converted)
         onWord?(done.original)
+        replaceTyped(done.converted, with: done.original)
         previous = layout
         lastWasSpace = false
+        clearWord()
+        keyDone()
+        return true
+    }
+
+    // MARK: - 슬라이드 입력
+
+    /// 방금 슬라이드로 넣은 단어. 되돌리거나 바꿀 수 없으면 nil.
+    public var slideWord: String? { currentSlide?.word }
+
+    /// 슬라이드 단어를 고를 때 참고할 앞 단어.
+    public var slidePreviousWord: String? { wordText.isEmpty ? previousWord : wordText }
+
+    /// 넣은 뒤 다른 입력이 있었으면 `autoSpace`가 꺼져 있다.
+    private var currentSlide: Slide? {
+        guard let slide, autoSpace, expected.hasSuffix(slide.inserted) else { return nil }
+        return slide
+    }
+
+    /// 슬라이드로 고른 단어를 띄어쓰기와 함께 넣는다. 치던 단어는 스페이스를 친 것처럼 먼저 끝낸다.
+    public func insertSlide(_ word: String) {
+        guard !word.isEmpty else { return }
+        if wordText.isEmpty { prepareForKey() } else { boundary(" ") }
+        let spaced = expected.last.map { !$0.isWhitespace && !"([{<\"'“‘".contains($0) } ?? false
+        let made = Slide(word: word, spaced: spaced)
+        insert(made.inserted)
+        finishSlide(made)
+    }
+
+    /// 방금 넣은 슬라이드 단어를 다른 후보로 바꾼다.
+    @discardableResult
+    public func replaceSlide(with word: String) -> Bool {
+        let state = sync()
+        guard let old = currentSlide, canRewrite(old.inserted, state) else { return false }
+        slideToLearn = nil
+        for _ in old.word + " " { delete() }
+        insert(word + " ")
+        finishSlide(Slide(word: word, spaced: old.spaced))
+        return true
+    }
+
+    private func finishSlide(_ made: Slide) {
+        rewriteUndo = nil
+        lastConversion = nil
+        deletedLine = nil
+        press = nil
+        lastWasSpace = false
+        previous = layout
+        // 슬라이드 단어가 낀 자리는 조합으로 배우지 않는다. 되돌리거나 무른 뒤에도 빈 채로 남는다.
+        lastTyped = nil
+        clearWord()
+        keyDone()
+        slide = made
+        autoSpace = true
+        slideToLearn = made.word
+    }
+
+    private func undoSlide() -> Bool {
+        let state = sync()
+        guard let old = currentSlide, canRewrite(old.inserted, state) else { return false }
+        slide = nil
+        slideToLearn = nil
+        for _ in old.inserted { delete() }
+        lastWasSpace = false
+        autoSpace = false
         clearWord()
         keyDone()
         return true
@@ -337,6 +427,7 @@ public final class InputSession {
                                word: target.isSelection ? nil : savedWord(source: target.source))
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
         rewriteUndo = undo
+        lastTyped = nil
         clearWord()
         lastConversion = nil
         deletedLine = nil
@@ -405,7 +496,14 @@ public final class InputSession {
         if text.isEmpty, let last = expected.last, !last.isWhitespace { return nil }
         let first = units.first
         let automatic = layout == .english && first.map { $0.keys != $0.text && $0.keys == $0.text.lowercased() } ?? false
-        return Word(text: text, keys: wordKeys, layout: layout, previous: previousWord, autoCapitalized: automatic)
+        return Word(text: text, keys: wordKeys, layout: layout, previous: previousWord, autoCapitalized: automatic,
+                    context: text.isEmpty ? predictionContext : "")
+    }
+
+    /// 글 칸이 우리가 아는 것보다 긴 앞글을 주면 그만큼 더 본다.
+    private var predictionContext: String {
+        guard let actual = client.contextBefore, actual.count > expected.count, actual.hasSuffix(expected) else { return expected }
+        return String(actual.suffix(Self.contextLimit))
     }
 
     /// 배경에서 계산한 교정을 받는다.
@@ -440,14 +538,17 @@ public final class InputSession {
             guard canRewrite(word, state) else { return }
             for _ in word { delete() }
         }
+        let before = typedBefore(expected[...])
         insert(candidate)
         insert(" ")
+        slide = nil
         lastConversion = nil
         lastWasSpace = false
         previous = layout
         clearWord()
         autoSpace = true
         onWord?(candidate)
+        finishTyped(candidate, after: before)
         keyDone()
     }
 
@@ -456,10 +557,12 @@ public final class InputSession {
     /// 지우기 키를 누른 순간의 지우기. 문맥이 있고 선택된 글이 없으면 무를 수 있게 기억한다.
     public func pressDelete(hasSelection: Bool = false) {
         rewriteUndo = nil
+        // 고른 글이 있으면 그 글을 지우는 것이지 슬라이드 되돌리기가 아니다.
+        if hasSelection { slide = nil }
         sync()
         let readable = !(client.contextBefore ?? "").isEmpty
         let snapshot = PressState(expected: expected, units: units, syllable: syllable, tainted: tainted,
-                                  previous: previous, conversion: lastConversion, exceptions: exceptions)
+                                  previous: previous, conversion: lastConversion, exceptions: exceptions, slide: currentSlide)
         backspace()
         press = readable && !hasSelection ? snapshot : nil
     }
@@ -488,8 +591,14 @@ public final class InputSession {
             onExceptionRemoved?(done.original)
             onRetractWord?(done.original)
             onWord?(done.converted)
+            replaceTyped(done.original, with: done.converted)
         }
         keyDone()
+        if let word = old.slide {
+            slide = word
+            autoSpace = true
+            slideToLearn = word.word
+        }
     }
 
     /// 커서 앞에서 바로 앞 줄바꿈까지 지운다(줄바꿈은 남긴다). 줄 맨 앞이면 그 줄바꿈 하나만.
@@ -598,6 +707,7 @@ public final class InputSession {
 
     private func forget() {
         clearWord()
+        lastTyped = nil
         previous = nil
         lastConversion = nil
         lastWasSpace = false
@@ -605,6 +715,8 @@ public final class InputSession {
         correction = nil
         deletedLine = nil
         press = nil
+        slide = nil
+        slideToLearn = nil
     }
 
     /// 글 칸의 문맥을 예상과 견준다. 외부 변경이면 기억을 버리고 글 칸에 맞춘다.
@@ -697,7 +809,13 @@ public final class InputSession {
         if recent.count > Self.recentLimit { recent.removeFirst() }
     }
 
-    private func keyDone() { lastKeyTime = now() }
+    private func keyDone() {
+        lastKeyTime = now()
+        if let word = slideToLearn {
+            slideToLearn = nil
+            onWord?(word)
+        }
+    }
 
     private func prepareForKey() {
         rewriteUndo = nil
@@ -705,6 +823,7 @@ public final class InputSession {
         lastConversion = nil
         lastWasSpace = false
         autoSpace = false
+        slide = nil
         deletedLine = nil
         press = nil
     }
@@ -742,8 +861,10 @@ public final class InputSession {
         deletedLine = nil
         press = nil
         autoSpace = false
+        slide = nil
         let word = wordText
         let learnable = !word.isEmpty && !tainted
+        let before = typedBefore(expected.dropLast(word.count))
         var final = word
         if replacing, let result = replacement(), canRewrite(word, state) {
             for _ in word { delete() }
@@ -759,8 +880,36 @@ public final class InputSession {
         }
         clearWord()
         correction = nil
-        if learnable { onWord?(final) }
+        if learnable {
+            onWord?(final)
+            finishTyped(final, after: before)
+        } else if !word.isEmpty {
+            lastTyped = nil
+        }
+        if ![" ", ","].contains(text) { lastTyped = nil }
         keyDone()
+    }
+
+    /// `head` 바로 앞이 이 키보드로 끝낸 단어면 그 단어. 사이에는 띄어쓰기와 쉼표만 있을 수 있다.
+    private func typedBefore(_ head: Substring) -> String? {
+        guard let lastTyped, head.last == " " else { return nil }
+        let end = head.lastIndex { $0 != " " && $0 != "," }
+        return end.map { head[...$0].hasSuffix(lastTyped) } == true ? lastTyped : nil
+    }
+
+    private func finishTyped(_ word: String, after before: String?) {
+        if let before { onPair?(before, word) }
+        pairedWith = before
+        lastTyped = word
+    }
+
+    /// 되돌리기로 단어가 바뀌면 조합도 바꾼다.
+    private func replaceTyped(_ old: String, with new: String) {
+        if let pairedWith {
+            onRetractPair?(pairedWith, old)
+            onPair?(pairedWith, new)
+        }
+        if lastTyped != nil { lastTyped = new }
     }
 
     /// 자동 대문자 때문에 달라진 대소문자는 같은 단어로 본다.

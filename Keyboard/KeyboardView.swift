@@ -58,7 +58,7 @@ private final class SuggestionBar: UIView {
         }
         for _ in 0..<2 {
             let line = UIView()
-            line.backgroundColor = .separator
+            line.backgroundColor = .themeSeparator
             addSubview(line)
             dividers.append(line)
         }
@@ -122,20 +122,6 @@ private struct Key {
     }
 }
 
-// 키보드의 다른 패널도 같은 색을 쓴다.
-extension UIColor {
-    static func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }
-    // 순정(iOS 27) 화면에서 잰 색. 어두운 화면의 키는 배경 위 반투명 흰색이다.
-    static let key = dynamic(.white, UIColor(white: 1, alpha: 0.163))
-    static let pressedKey = dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34))
-    static let barText = dynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6))
-    static let barTextHighlighted = dynamic(UIColor(white: 0, alpha: 0.8), .white)
-    static let barHighlight = dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37))
-    static let popup = dynamic(.white, UIColor(white: 0.42, alpha: 1))
-}
-
 private final class KeyView: UIView {
     let key: Key
     private let title = UILabel()
@@ -150,7 +136,7 @@ private final class KeyView: UIView {
         layer.cornerRadius = 9
         layer.cornerCurve = .continuous
 
-        let color: UIColor = key.prominent ? .white : .label
+        let color: UIColor = key.prominent ? .themeAccentText : .themeText
         if let symbol = key.symbol {
             icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))
             icon.tintColor = color
@@ -165,18 +151,18 @@ private final class KeyView: UIView {
             title.frame = bounds.offsetBy(dx: 0, dy: Self.titleOffset(key.title))
             addSubview(title)
         }
-        backgroundColor = key.prominent ? .systemBlue : .key
+        backgroundColor = key.prominent ? .themeAccent : .key
         // 순정처럼 스페이스 오른쪽 아래에 지금 자판을 작게 적는다.
         if let mark = key.mark {
             title.text = mark
             title.font = .systemFont(ofSize: 13)
-            title.textColor = .tertiaryLabel
+            title.textColor = .themeHint
             title.textAlignment = .right
             title.frame = CGRect(x: 0, y: bounds.maxY - 19, width: bounds.width - 7, height: 16)
         }
         // 스페이스 밀기 준비 중 바뀔 언어를 가운데에 보여 준다.
         prompt.font = .systemFont(ofSize: 16)
-        prompt.textColor = .label
+        prompt.textColor = .themeText
         prompt.textAlignment = .center
         prompt.frame = bounds.offsetBy(dx: 0, dy: -1)
         prompt.isHidden = true
@@ -201,7 +187,7 @@ private final class KeyView: UIView {
 
     var isPressed = false {
         didSet {
-            backgroundColor = key.prominent ? .systemBlue : (isPressed && !key.showsPopup ? .pressedKey : .key)
+            backgroundColor = key.prominent ? .themeAccent : (isPressed && !key.showsPopup ? .pressedKey : .key)
         }
     }
 
@@ -267,10 +253,11 @@ private final class PopupView: UIView {
         let title = UILabel(frame: head)
         title.text = key.title
         title.font = .systemFont(ofSize: 34)
+        title.textColor = .themeText
         title.textAlignment = .center
         addSubview(title)
         updateColor()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PopupView, _) in view.updateColor() }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, KeyboardThemeTrait.self]) { (view: PopupView, _) in view.updateColor() }
     }
 
     private var shape: CAShapeLayer?
@@ -312,6 +299,14 @@ final class KeyboardView: UIInputView {
     var onMenuFeedback: (() -> Void)?
     /// 스페이스를 옆으로 밀어 한/영 전환. 끄면 예전과 같다.
     var spaceSwipeEnabled = true
+    /// 글자 위를 미끄러져 단어 넣기. 끄면 예전과 같다.
+    var slideEnabled = false {
+        didSet { if !slideEnabled { cancelSlide() } }
+    }
+    /// 슬라이드를 마쳤다.
+    var onSlide: ((SlidePath) -> Void)?
+    /// VoiceOver에서는 슬라이드를 쓰지 않는다. 시험에서 바꿔 넣는다.
+    var isVoiceOverRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     let globeButton = UIButton(type: .system)
@@ -358,6 +353,7 @@ final class KeyboardView: UIInputView {
         case space(start: CGPoint, armed: Bool, wasArmed: Bool)
         case cursor(lastX: CGFloat)
         case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
+        case slide          // 글자 위를 미끄러지는 중
     }
     private struct Touch {
         var key: Key
@@ -381,8 +377,11 @@ final class KeyboardView: UIInputView {
     private var menuTouch: TouchID?
     /// 그 손가락이 아직 한/영 키 위에 있는지.
     private var menuTouchOnKey = false
+    private var slide: SlideTracker?
+    private var slideTrail: SlideTrailView?
     private let bar = SuggestionBar()
     private let aiPanel = AIPanel()
+    private let themeBackground = ThemeBackground()
     private var showsSuggestionBar = false
     private var builtWidth: CGFloat = 0
 
@@ -391,10 +390,11 @@ final class KeyboardView: UIInputView {
         isMultipleTouchEnabled = true
         // 완전히 투명하면 확장에서 터치를 못 받는다.
         backgroundColor = UIColor(white: 0.5, alpha: 0.001)
+        addSubview(themeBackground)
         bar.onTap = { [unowned self] in onBar?($0) }
         addSubview(bar)
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
-        globeButton.tintColor = .label
+        globeButton.tintColor = .themeText
         globeButton.backgroundColor = .key
         globeButton.layer.cornerRadius = 9
         globeButton.accessibilityIdentifier = "globe"
@@ -414,6 +414,7 @@ final class KeyboardView: UIInputView {
 
     /// AI 줄과 추천 줄 자리를 상태에 맞춘다. 키 위치와 높이는 건드리지 않는다.
     private func layoutAI() {
+        themeBackground.frame = bounds
         aiPanel.frame = bounds
         bar.frame = ai == .button
             ? CGRect(x: 40, y: 0, width: max(0, bounds.width - 40), height: Self.barHeight)
@@ -651,9 +652,48 @@ final class KeyboardView: UIInputView {
             switch held.mode {
             case .press: commit(id)
             case .space: commitSpace(id)
+            case .slide: finishSlide(id)
             default: break
             }
         }
+        // 다른 손가락이 끼어든 뒤에는 슬라이드가 되지 않는다.
+        slide = nil
+    }
+
+    // MARK: 슬라이드 입력
+
+    private func startSlide(_ id: TouchID, _ held: Touch) {
+        release(id, held.key)
+        touches[id]?.mode = .slide
+        let trail = SlideTrailView()
+        addSubview(trail)
+        slideTrail = trail
+    }
+
+    private func finishSlide(_ id: TouchID) {
+        touches[id]?.mode = .done
+        let points = slide?.points ?? []
+        endSlide(animated: true)
+        var centers: [Character: CGPoint] = [:]
+        for key in keys {
+            if case .letter(let letter) = key.action { centers[letter] = CGPoint(x: key.frame.midX, y: key.frame.midY) }
+        }
+        guard let q = centers["q"], let w = centers["w"], points.count > 1 else { return }
+        onSlide?(SlidePath(points: points, centers: centers, pitch: w.x - q.x))
+    }
+
+    private func endSlide(animated: Bool) {
+        slide = nil
+        slideTrail?.finish(animated: animated)
+        slideTrail = nil
+    }
+
+    /// 긋던 것을 버린다. 그 손가락은 떼어도 아무것도 넣지 않는다.
+    private func cancelSlide() {
+        for (id, held) in touches {
+            if case .slide = held.mode { touches[id]?.mode = .done }
+        }
+        endSlide(animated: false)
     }
 
     /// 스페이스 터치를 지금 끝낸다. 준비였으면 전환하고, 해제된 뒤였으면 아무것도 하지 않는다.
@@ -699,6 +739,8 @@ final class KeyboardView: UIInputView {
         onTouchDown?()
         var mode = Mode.press
         switch key.action {
+        case .letter:
+            if slideEnabled, touches.isEmpty, !isVoiceOverRunning() { slide = SlideTracker(id: id, at: point) }
         case .backspace:
             mode = .delete(startX: point.x, swiping: false, armed: false)
             startDeleting()
@@ -732,6 +774,11 @@ final class KeyboardView: UIInputView {
         guard var held = touches[id] else { return }
         held.location = point
         touches[id] = held
+        if slide?.id == id, slide?.move(to: point) == true { startSlide(id, held) }
+        if let slide, slide.id == id, slide.isSliding {
+            slideTrail?.show(slide.points)
+            return
+        }
         switch held.mode {
         case .cursor(let lastX):
             let steps = Int((point.x - lastX) / 9)
@@ -770,7 +817,7 @@ final class KeyboardView: UIInputView {
             touches[id] = held
             setSpaceArmed(now)
             onSpaceArm?(now)
-        case .done:
+        case .done, .slide:
             break
         }
     }
@@ -821,9 +868,12 @@ final class KeyboardView: UIInputView {
                 onAction?(held.key.action)
                 onAction?(from == .letters ? .letters : (from == .numbers ? .numbers : .symbols))
             }
+        case .slide:
+            if cancelled { cancelSlide() } else { finishSlide(id) }
         case .done:
             break
         }
+        if slide?.id == id { slide = nil }
         cursorTimer?.invalidate()
         release(id, held.key)
         touches[id] = nil
@@ -897,6 +947,7 @@ final class KeyboardView: UIInputView {
         cursorTimer?.invalidate()
         cursorTimer = nil
         isRepeating = false
+        endSlide(animated: false)
         let held = touches
         touches = [:]
         for (id, _) in held { popups.removeValue(forKey: id)?.removeFromSuperview() }

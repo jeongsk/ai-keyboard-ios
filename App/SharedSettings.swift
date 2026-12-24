@@ -48,6 +48,7 @@ enum SharedSettings {
     static let autoCorrectKey = "autoCorrect"
     static let suggestionsKey = "suggestions"
     static let spaceSwipeKey = "spaceSwipe"
+    static let slideTypingKey = "slideTyping"
     static let learningKey = "learning"
     static let aiEnabledKey = "aiEnabled"
     static let aiEngineRefineKey = "aiEngineRefine"
@@ -67,6 +68,8 @@ enum SharedSettings {
     static var suggestions: Bool { flag(suggestionsKey, default: true) }
     /// 스페이스를 옆으로 밀어 한/영 전환. 기본 켜짐.
     static var spaceSwipe: Bool { flag(spaceSwipeKey, default: true) }
+    /// 글자 위를 미끄러져 단어 넣기. 실제 손가락으로 잰 정확도가 없어 기본 꺼짐.
+    static var slideTyping: Bool { flag(slideTypingKey, default: false) }
     /// 자주 쓰는 단어 기억하기. 기본 켜짐.
     static var learning: Bool { flag(learningKey, default: true) }
     static var aiEnabled: Bool { flag(aiEnabledKey, default: true) }

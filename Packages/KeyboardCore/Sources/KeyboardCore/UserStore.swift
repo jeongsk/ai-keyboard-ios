@@ -10,19 +10,21 @@ public struct UserDictionary: Codable, Equatable, Sendable {
     }
 }
 
-/// App Group 안의 파일 두 개. 학습 단어는 따로 두며, 학습을 켜고 단어를 치기 전에는 파일이 없다.
-/// 저장하는 것은 단어와 횟수뿐이다. 쓸 때마다 다시 읽어, 앱에서 지운 것이 되살아나지 않게 한다.
+/// App Group 안의 파일 셋. 학습 단어와 단어 조합은 따로 두며, 학습을 켜고 단어를 치기 전에는 파일이 없다.
+/// 저장하는 것은 단어와 횟수, 이어 쓴 두 단어와 횟수뿐이다. 쓸 때마다 다시 읽어, 앱에서 지운 것이 되살아나지 않게 한다.
 public struct UserStore: Sendable {
     public static let learnedLimit = 5000
 
     private let dictionaryURL: URL
     private let learnedURL: URL
+    private let pairsURL: URL
     /// 저장하는 순간의 스위치 값.
     private let isLearningEnabled: @Sendable () -> Bool
 
     public init(directory: URL, isLearningEnabled: @escaping @Sendable () -> Bool) {
         dictionaryURL = directory.appending(path: "user-dictionary.json")
         learnedURL = directory.appending(path: "learned-words.json")
+        pairsURL = directory.appending(path: "learned-pairs.json")
         self.isLearningEnabled = isLearningEnabled
     }
 
@@ -61,10 +63,32 @@ public struct UserStore: Sendable {
         var learned = learned
         learned[word] = nil
         write(learned, to: learnedURL)
+        var pairs = pairs
+        pairs.remove(containing: word)
+        write(pairs, to: pairsURL)
     }
 
     public func removeAllLearned() {
         try? FileManager.default.removeItem(at: learnedURL)
+        try? FileManager.default.removeItem(at: pairsURL)
+    }
+
+    // MARK: 이어 쓴 단어 조합
+
+    public var pairs: LearnedPairs { read(pairsURL) ?? LearnedPairs() }
+
+    public func recordPair(_ previous: String, _ word: String) {
+        guard isLearningEnabled(), Self.isLearnable(previous), Self.isLearnable(word) else { return }
+        var pairs = pairs
+        pairs.record(previous, word)
+        write(pairs, to: pairsURL)
+    }
+
+    public func retractPair(_ previous: String, _ word: String) {
+        guard isLearningEnabled() else { return }
+        var pairs = pairs
+        pairs.retract(previous, word)
+        write(pairs, to: pairsURL)
     }
 
     private func read<T: Decodable>(_ url: URL) -> T? {

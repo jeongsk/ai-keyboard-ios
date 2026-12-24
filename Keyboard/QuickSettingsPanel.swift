@@ -33,7 +33,7 @@ final class QuickSettingsPanel: UIView {
         super.init(frame: .zero)
 
         closeButton.setImage(UIImage(systemName: "xmark"), for: .normal)
-        closeButton.tintColor = .label
+        closeButton.tintColor = .themeText
         closeButton.accessibilityIdentifier = "quick-close"
         closeButton.accessibilityLabel = "닫기"
         closeButton.addAction(UIAction { [unowned self] _ in onClose?() }, for: .touchUpInside)
@@ -41,12 +41,14 @@ final class QuickSettingsPanel: UIView {
 
         titleLabel.text = "빠른 설정"
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = .themeText
         titleLabel.textAlignment = .center
         titleLabel.accessibilityTraits = .header
         addSubview(titleLabel)
 
         notice.text = "설정 › 일반 › 키보드 › 키보드 › AI 키보드에서 ‘전체 접근 허용’을 켜면 진동이 울리고 여기서 설정을 바꿀 수 있습니다."
         notice.font = .systemFont(ofSize: 13)
+        notice.textColor = .themeText
         notice.numberOfLines = 0
         notice.isHidden = fullAccess
         notice.accessibilityIdentifier = "quick-notice"
@@ -72,6 +74,9 @@ final class QuickSettingsPanel: UIView {
             onChange?(self.settings)
         }, for: .valueChanged)
         strengthTile.addSubview(strength)
+        strength.registerForTraitChanges([KeyboardThemeTrait.self, UITraitUserInterfaceStyle.self]) { (view: UISegmentedControl, _) in
+            view.applyKeyboardTheme()
+        }
         refresh()
     }
 
@@ -81,9 +86,13 @@ final class QuickSettingsPanel: UIView {
         var configuration = UIButton.Configuration.plain()
         configuration.attributedTitle = AttributedString(title, attributes: .init([.font: UIFont.systemFont(ofSize: 14)]))
         configuration.titleLineBreakMode = .byTruncatingTail
+        let titleColor: UIColor = fullAccess ? .themeText : .themeHint
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            $0.merging(.init([.foregroundColor: titleColor]))
+        }
         configuration.imagePadding = 8
         configuration.contentInsets = .init(top: 0, leading: 12, bottom: 0, trailing: 6)
-        configuration.baseForegroundColor = .label
+        configuration.baseForegroundColor = .themeText
         configuration.background.backgroundColor = .key
         configuration.background.cornerRadius = 9
         let button = UIButton(configuration: configuration)
@@ -104,14 +113,14 @@ final class QuickSettingsPanel: UIView {
             let on = settings[keyPath: path]
             // 켜짐은 색만이 아니라 모양으로도 구분한다.
             button.configuration?.image = UIImage(systemName: on ? "checkmark.circle.fill" : "circle")
-            let color: UIColor = !fullAccess ? .tertiaryLabel : on ? .systemBlue : .secondaryLabel
+            let color: UIColor = !fullAccess ? .themeHint : on ? .themeAccent : .themeSecondaryText
             button.configuration?.imageColorTransformer = UIConfigurationColorTransformer { _ in color }
             button.accessibilityValue = on ? "켬" : "끔"
             button.isEnabled = fullAccess
         }
         strength.selectedSegmentIndex = settings.hapticStrength
         strength.isEnabled = fullAccess && settings.haptics
-        strengthLabel.textColor = strength.isEnabled ? .label : .tertiaryLabel
+        strengthLabel.textColor = strength.isEnabled ? .themeText : .themeHint
     }
 
     override func layoutSubviews() {

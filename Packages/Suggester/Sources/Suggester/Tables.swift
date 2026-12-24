@@ -92,7 +92,7 @@ struct HashSet32: Sendable {
 
 struct MissingData: Error { let name: String }
 
-private func mapped(_ name: String) throws -> Data {
+func mapped(_ name: String) throws -> Data {
     guard let url = Bundle.module.url(forResource: name, withExtension: "bin", subdirectory: "Data") else {
         throw MissingData(name: name)
     }

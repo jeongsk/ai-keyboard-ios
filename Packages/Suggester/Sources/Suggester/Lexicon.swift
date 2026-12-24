@@ -4,14 +4,14 @@ import Foundation
 struct Lexicon: Sendable {
     let words: SortedTable
     let top: SortedTable
-    let next: SortedTable
+    let next: NextTable
     let known: HashSet32
     let isKorean: Bool
 
     init(_ name: String, isKorean: Bool) throws {
         words = try SortedTable(name)
         top = try SortedTable(name + "_top")
-        next = try SortedTable(name + "_next")
+        next = try NextTable(name + "_next")
         known = try HashSet32(name + "_known")
         self.isKorean = isKorean
     }
@@ -50,10 +50,5 @@ struct Lexicon: Sendable {
             }
         }
         return best.map { ($0.index, Self.logP($0.score)) }
-    }
-
-    func following(_ previous: String) -> [String] {
-        guard previous.utf8.count < 64, let i = next.index(of: Array(previous.utf8)) else { return [] }
-        return String(decoding: next.value(i), as: UTF8.self).split(separator: "\t").map(String.init)
     }
 }
