@@ -356,6 +356,8 @@ public final class InputSession {
         press = nil
         lastWasSpace = false
         previous = layout
+        // 슬라이드 단어가 낀 자리는 조합으로 배우지 않는다. 되돌리거나 무른 뒤에도 빈 채로 남는다.
+        lastTyped = nil
         clearWord()
         keyDone()
         slide = made

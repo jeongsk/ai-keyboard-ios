@@ -98,6 +98,48 @@ func pairsWithinSentence(keys: String, expected: [String]) {
     #expect(swipe.pairs == ["we 안녕"])
 }
 
+/// 슬라이드 단어가 낀 자리는 조합으로 배우지 않는다. 앞 단어가 슬라이드 단어의 끝과 같아도 마찬가지다.
+@MainActor @Test func slidWordsAreNotPaired() {
+    let slid = Rig()
+    slid.session.layout = .korean
+    slid.type("gkek ")  // 하다
+    slid.session.insertSlide("말하다")
+    slid.type("rmfo ")  // 그래
+    #expect(slid.field.text == "하다 말하다 그래 ")
+    #expect(slid.pairs.isEmpty)
+
+    let replaced = Rig()
+    replaced.type("do ")
+    replaced.session.insertSlide("undo")
+    #expect(replaced.session.replaceSlide(with: "redo"))
+    replaced.type("it ")
+    #expect(replaced.pairs.isEmpty)
+
+    let undone = Rig()
+    undone.type("we ")
+    undone.session.insertSlide("eat")
+    undone.type("<go ")
+    #expect(undone.field.text == "we go ")
+    #expect(undone.pairs.isEmpty)
+
+    // 누르며 되돌린 슬라이드를 밀기로 무른다.
+    let restored = Rig()
+    restored.type("do ")
+    restored.session.insertSlide("undo")
+    restored.session.pressDelete()
+    restored.session.revertPressDelete()
+    #expect(restored.session.slideWord == "undo")
+    restored.type("it ")
+    #expect(restored.pairs.isEmpty)
+
+    // 치던 단어까지는 배우고, 슬라이드 뒤에 이어 친 두 단어도 배운다.
+    let around = Rig()
+    around.type("we eat")
+    around.session.insertSlide("rice")
+    around.type("very good ")
+    #expect(around.pairs == ["we eat", "very good"])
+}
+
 @MainActor @Test func contextIsOnlyGivenBetweenWords() {
     let rig = Rig("We eat. ")
     #expect(rig.session.suggestionWord?.context == "We eat. ")

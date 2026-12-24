@@ -70,7 +70,7 @@ final class SlideTrailView: UIView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        line.strokeColor = UIColor.systemBlue.resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
+        line.strokeColor = UIColor.themeAccent.resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
         line.path = path.cgPath
         CATransaction.commit()
     }

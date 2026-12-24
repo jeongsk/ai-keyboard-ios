@@ -98,6 +98,33 @@ final class KeyboardThemeTests: XCTestCase {
         XCTAssertEqual(KeyboardTheme.navy.interfaceStyle, .dark)
     }
 
+    /// 슬라이드 경로는 고른 테마의 강조색이다.
+    func testSlideTrailUsesThemeAccent() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: KeyboardView.height)
+        window.overrideUserInterfaceStyle = .light
+        let keyboard = KeyboardView()
+        keyboard.frame = window.bounds
+        window.addSubview(keyboard)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        keyboard.theme = .contrast
+        keyboard.slideEnabled = true
+        keyboard.isVoiceOverRunning = { false }
+        window.layoutIfNeeded()
+        func center(_ id: String) throws -> CGPoint {
+            try XCTUnwrap(keyboard.subviews.first { $0.accessibilityIdentifier == id }).center
+        }
+        let finger = NSObject()
+        keyboard.touchDown(ObjectIdentifier(finger), at: try center("h"))
+        keyboard.touchMove(ObjectIdentifier(finger), to: try center("o"))
+        let trail = try XCTUnwrap(keyboard.subviews.first { $0 is SlideTrailView })
+        let line = try XCTUnwrap(trail.layer.sublayers?.first as? CAShapeLayer)
+        let accent = KeyboardTheme.contrast.colors(dark: false).accent.withAlphaComponent(0.35)
+        XCTAssertEqual(line.strokeColor, accent.cgColor)
+    }
+
     /// 키보드가 다시 뜰 때 뷰는 그대로일 수 있다. 이미 만든 뷰도 새 색으로 바뀌어야 한다.
     func testChangingThemeRecolorsExistingViews() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
