@@ -47,7 +47,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
         backButton.setTitle(returnTitle, for: .normal)
         backButton.titleLabel?.font = .systemFont(ofSize: 15)
-        backButton.tintColor = .label
+        backButton.tintColor = .themeText
         backButton.accessibilityIdentifier = "emoji-back"
         backButton.accessibilityLabel = "문자"
         backButton.addAction(UIAction { [unowned self] _ in
@@ -57,7 +57,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         addSubview(backButton)
 
         deleteButton.setImage(UIImage(systemName: "delete.left"), for: .normal)
-        deleteButton.tintColor = .label
+        deleteButton.tintColor = .themeText
         deleteButton.accessibilityIdentifier = "emoji-delete"
         deleteButton.accessibilityLabel = "지우기"
         deleteButton.addAction(UIAction { [unowned self] _ in startDeleting() }, for: .touchDown)
@@ -86,7 +86,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     private func select(tab index: Int) {
         for (other, button) in tabs.enumerated() {
-            button.tintColor = other == index ? .systemBlue : .secondaryLabel
+            button.tintColor = other == index ? .themeAccent : .themeSecondaryText
             button.accessibilityTraits = other == index ? [.button, .selected] : .button
         }
     }
@@ -235,12 +235,12 @@ private final class EmojiHeader: UICollectionReusableView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         title.font = .systemFont(ofSize: 12, weight: .semibold)
-        title.textColor = .secondaryLabel
+        title.textColor = .themeSecondaryText
         title.accessibilityTraits = .header
         addSubview(title)
         clearButton.setTitle("기록 지우기", for: .normal)
         clearButton.titleLabel?.font = .systemFont(ofSize: 12)
-        clearButton.tintColor = .secondaryLabel
+        clearButton.tintColor = .themeSecondaryText
         clearButton.accessibilityIdentifier = "emoji-clear-recent"
         clearButton.addAction(UIAction { [unowned self] _ in onClear?() }, for: .touchUpInside)
         addSubview(clearButton)

@@ -48,7 +48,7 @@ targets:
   Keyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, App/SharedSettings.swift, App/KeychainStore.swift]
+    sources: [Keyboard, App/SharedSettings.swift, App/KeychainStore.swift, App/KeyboardTheme.swift, App/ThemeSetting.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.keyboard
@@ -95,6 +95,8 @@ targets:
     sources:
       - path: UITests/Unit
       - path: Keyboard/KeyboardView.swift
+      - path: App/KeyboardTheme.swift
+      - path: Keyboard/ThemeBackground.swift
       - path: Keyboard/LanguageMenu.swift
       - path: Keyboard/QuickSettingsPanel.swift
       - path: Keyboard/EmojiPanel.swift

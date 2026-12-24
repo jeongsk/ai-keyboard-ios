@@ -41,13 +41,14 @@ final class LanguageMenu: UIView {
             layer.cornerRadius = 10
             layer.cornerCurve = .continuous
             let icon = UIImageView(image: UIImage(systemName: item.symbol))
-            icon.tintColor = .label
+            icon.tintColor = .themeText
             icon.contentMode = .scaleAspectFit
             icon.frame = CGRect(x: 10, y: 13, width: 22, height: 22)
             addSubview(icon)
             let label = UILabel(frame: CGRect(x: 38, y: 0, width: bounds.width - 42, height: bounds.height))
             label.text = item.title
             label.font = .systemFont(ofSize: 16)
+            label.textColor = .themeText
             addSubview(label)
             isAccessibilityElement = true
             accessibilityLabel = item.title
@@ -105,8 +106,4 @@ final class LanguageMenu: UIView {
         for view in items { view.backgroundColor = view.item == found ? .menuHighlight : .clear }
         return found != nil
     }
-}
-
-private extension UIColor {
-    static let menuHighlight = UIColor.systemBlue.withAlphaComponent(0.35)
 }

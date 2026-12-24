@@ -33,17 +33,6 @@ extension AIBarState {
     }
 }
 
-private extension UIColor {
-    static func aiDynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }
-    // KeyboardView의 추천 줄 색과 같은 방식으로 밝은·어두운 화면을 맞춘다.
-    static let aiBarText = aiDynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6))
-    static let aiText = aiDynamic(UIColor(white: 0, alpha: 0.9), UIColor(white: 1, alpha: 0.9))
-    // 결과 카드는 자판 키와 같은 색이다.
-    static let aiCard = aiDynamic(.white, UIColor(white: 1, alpha: 0.163))
-}
-
 /// 추천 줄 왼쪽의 AI 버튼, 메뉴 줄, 결과 패널을 그린다.
 final class AIPanel: UIView {
     var onAction: ((AIBarAction) -> Void)?
@@ -78,7 +67,7 @@ final class AIPanel: UIView {
 
         openButton.setImage(UIImage(systemName: "sparkles",
                                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal)
-        openButton.tintColor = .aiBarText
+        openButton.tintColor = .barText
         openButton.accessibilityIdentifier = "ai-open"
         openButton.accessibilityLabel = "AI"
         openButton.addAction(UIAction { [weak self] _ in self?.onAction?(.open) }, for: .touchUpInside)
@@ -86,7 +75,7 @@ final class AIPanel: UIView {
 
         closeButton.setImage(UIImage(systemName: "xmark",
                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)), for: .normal)
-        closeButton.tintColor = .aiBarText
+        closeButton.tintColor = .barText
         closeButton.accessibilityIdentifier = "ai-close"
         closeButton.accessibilityLabel = "닫기"
         closeButton.addAction(UIAction { [weak self] _ in self?.onAction?(.close) }, for: .touchUpInside)
@@ -96,7 +85,7 @@ final class AIPanel: UIView {
             let button = UIButton(type: .system)
             button.titleLabel?.font = .systemFont(ofSize: 17)
             button.titleLabel?.lineBreakMode = .byTruncatingMiddle
-            button.tintColor = .aiBarText
+            button.tintColor = .barText
             button.addAction(UIAction { [weak self] _ in
                 guard let self, index < choiceActions.count else { return }
                 onAction?(choiceActions[index])
@@ -106,13 +95,13 @@ final class AIPanel: UIView {
         }
         for _ in 0..<3 {
             let line = UIView()
-            line.backgroundColor = .separator
+            line.backgroundColor = .themeSeparator
             addSubview(line)
             dividers.append(line)
         }
 
         titleLabel.font = .systemFont(ofSize: 17)
-        titleLabel.textColor = .aiBarText
+        titleLabel.textColor = .barText
         titleLabel.textAlignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.isAccessibilityElement = true
@@ -120,7 +109,7 @@ final class AIPanel: UIView {
 
         retryButton.setTitle("다시", for: .normal)
         retryButton.titleLabel?.font = .systemFont(ofSize: 17)
-        retryButton.tintColor = .aiBarText
+        retryButton.tintColor = .barText
         retryButton.accessibilityIdentifier = "ai-retry"
         retryButton.accessibilityLabel = "다시"
         retryButton.addAction(UIAction { [weak self] _ in self?.onAction?(.retry) }, for: .touchUpInside)
@@ -130,7 +119,7 @@ final class AIPanel: UIView {
         coverView.backgroundColor = UIColor(white: 0.5, alpha: 0.001)
         addSubview(coverView)
 
-        spinner.color = .secondaryLabel
+        spinner.color = .themeSecondaryText
         spinner.hidesWhenStopped = true
         coverView.addSubview(spinner)
 
@@ -141,7 +130,7 @@ final class AIPanel: UIView {
         loadingLabel.isAccessibilityElement = true
         coverView.addSubview(loadingLabel)
 
-        resultCard.backgroundColor = .aiCard
+        resultCard.backgroundColor = .key
         resultCard.layer.cornerRadius = 9
         resultCard.layer.cornerCurve = .continuous
         coverView.addSubview(resultCard)
@@ -163,8 +152,8 @@ final class AIPanel: UIView {
 
         applyButton.setTitle("바꾸기", for: .normal)
         applyButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-        applyButton.setTitleColor(.white, for: .normal)
-        applyButton.backgroundColor = .systemBlue
+        applyButton.setTitleColor(.themeAccentText, for: .normal)
+        applyButton.backgroundColor = .themeAccent
         applyButton.layer.cornerRadius = 9
         applyButton.layer.cornerCurve = .continuous
         applyButton.accessibilityIdentifier = "ai-apply"

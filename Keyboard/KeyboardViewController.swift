@@ -127,6 +127,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         session.exceptions = Set(SharedSettings.exceptions)
         refreshHaptics()
+        keyboard.theme = SharedSettings.theme
         fieldType = nil
         session.reset()
         slideFailed = false
