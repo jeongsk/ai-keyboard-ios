@@ -99,21 +99,41 @@ public final class InputSession {
         public let leading: String
         public let trailing: String
         public let isSelection: Bool
+        /// 글 칸에 있는 원래 글. 비교·삭제·되돌리기에 쓴다.
+        public let source: String
 
-        public init(text: String, leading: String, trailing: String, isSelection: Bool) {
+        public init(text: String, leading: String, trailing: String, isSelection: Bool, source: String) {
             self.text = text
             self.leading = leading
             self.trailing = trailing
             self.isSelection = isSelection
+            self.source = source
         }
 
-        public var source: String { leading + text + trailing }
+        /// 커서를 한 칸 뺐다 되돌려 읽은 문맥이 원래 선택한 글과 맞는지.
+        /// Safari는 마침표로 끝난 글 끝에서 앞글을 nil로 주므로 한 칸 뺀 자리의 문맥도 본다.
+        public func isVerified(steppedBefore: String?, steppedAfter: String?, settledBefore: String?) -> Bool {
+            guard !source.isEmpty else { return false }
+            if (settledBefore ?? "").hasSuffix(source) { return true }
+            let before = steppedBefore ?? ""
+            let after = steppedAfter ?? ""
+            return before.hasSuffix(String(source.dropLast())) && after.first == source.last
+        }
     }
 
     private struct RewriteUndo {
         let source: String
         let inserted: String
         let prefix: String
+        /// 바꾸기 전 치던 단어 상태. 되돌릴 때 자판이 같으면 복원한다.
+        let word: WordState?
+    }
+    private struct WordState {
+        let units: [(keys: String, text: String)]
+        let syllable: Syllable
+        let tainted: Bool
+        let previous: InputLayout?
+        let layout: InputLayout
     }
     /// 마지막 rewrite를 되돌리기 위한 정보. 메모리에만 둔다.
     private var rewriteUndo: RewriteUndo?
@@ -285,27 +305,36 @@ public final class InputSession {
         guard let first = source.firstIndex(where: { !$0.isWhitespace }),
               let last = source.lastIndex(where: { !$0.isWhitespace }) else { return nil }
         let leading = String(source[..<first])
-        let text = String(source[first...last])
+        var text = String(source[first...last])
         let trailing = String(source[source.index(after: last)...])
-        return RewriteTarget(text: text, leading: leading, trailing: trailing, isSelection: isSelection)
+        // 치는 중인 변환 대기 단어는 바뀔 글로 보여준다.
+        if !isSelection, let pending = pendingReplacement, !currentWord.isEmpty,
+           source.hasSuffix(currentWord), text.hasSuffix(currentWord) {
+            text = String(text.dropLast(currentWord.count)) + pending
+        }
+        return RewriteTarget(text: text, leading: leading, trailing: trailing,
+                             isSelection: isSelection, source: source)
     }
 
-    /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다.
-    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?) -> Bool {
+    /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다. 선택은 검증된 뒤 커서가 끝에 있을 때만 지운다.
+    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?, verified: Bool = false) -> Bool {
         let actual = client.contextBefore ?? ""
         let base: String
         let deleteCount: Int
         if target.isSelection {
-            guard let selection, !selection.isEmpty, selection == target.source else { return false }
-            base = limited(actual)
-            deleteCount = 0
+            guard verified, (selection ?? "").isEmpty else { return false }
+            deleteCount = target.source.count
+            base = actual.hasSuffix(target.source)
+                ? limited(String(actual.dropLast(target.source.count)))
+                : ""
         } else {
             guard (selection ?? "").isEmpty, client.contextBefore == target.source else { return false }
             base = ""
             deleteCount = target.source.count
         }
         let inserted = target.leading + result + target.trailing
-        let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base)
+        let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base,
+                               word: target.isSelection ? nil : savedWord(source: target.source))
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
         rewriteUndo = undo
         clearWord()
@@ -322,14 +351,15 @@ public final class InputSession {
     public var canUndoRewrite: Bool {
         guard let undo = rewriteUndo,
               let actual = client.contextBefore, !actual.isEmpty else { return false }
-        return actual.hasSuffix(undo.inserted) || undo.inserted.hasSuffix(actual)
+        return undoBase(undo, actual: actual) != nil
     }
 
-    /// 마지막 rewrite를 원래 글로 되돌린다.
+    /// 마지막 rewrite를 원래 글로 되돌린다. 선택은 다시 만들지 않는다.
     @discardableResult
     public func undoRewrite() -> Bool {
-        guard let undo = rewriteUndo, canUndoRewrite else { return false }
-        let actual = client.contextBefore ?? ""
+        guard let undo = rewriteUndo,
+              let actual = client.contextBefore, !actual.isEmpty,
+              undoBase(undo, actual: actual) != nil else { return false }
         applyRewrite(delete: undo.inserted.count, insert: undo.source,
                      result: undo.prefix + undo.source, before: actual)
         rewriteUndo = nil
@@ -340,7 +370,30 @@ public final class InputSession {
         autoSpace = false
         lastWasSpace = false
         correction = nil
+        if let saved = undo.word, saved.layout == layout {
+            units = saved.units
+            syllable = saved.syllable
+            tainted = saved.tainted
+            previous = saved.previous
+        }
         return true
+    }
+
+    /// 지금 문맥이 되돌리기 직전 앞부분과 맞으면 그 앞부분을, 아니면 nil.
+    private func undoBase(_ undo: RewriteUndo, actual: String) -> String? {
+        if actual.hasSuffix(undo.inserted) {
+            let base = limited(String(actual.dropLast(undo.inserted.count)))
+            return base == undo.prefix ? base : nil
+        }
+        return undo.inserted.hasSuffix(actual) && undo.prefix.isEmpty ? "" : nil
+    }
+
+    /// 바꾸기 직전 단어 상태. 원문이 치던 단어로 끝나지 않으면 복원하지 않는다.
+    private func savedWord(source: String) -> WordState? {
+        let word = wordText
+        if !word.isEmpty, !source.hasSuffix(word) { return nil }
+        return WordState(units: units, syllable: syllable, tainted: tainted,
+                         previous: previous, layout: layout)
     }
 
     // MARK: - 추천

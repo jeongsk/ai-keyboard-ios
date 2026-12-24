@@ -2,6 +2,7 @@ import Foundation
 
 public enum AIError: Error, Equatable, Sendable {
     case emptyInput
+    case noTextBeforeCursor
     case inputTooLong
     case contextTooLong
     case needsFullAccess
@@ -23,6 +24,8 @@ public enum AIError: Error, Equatable, Sendable {
         switch self {
         case .emptyInput:
             "고칠 글이 없어요. 글을 입력한 뒤 다시 시도해 주세요."
+        case .noTextBeforeCursor:
+            "커서 앞의 글을 읽지 못했어요. 고칠 글을 선택하거나 커서를 글 끝으로 옮겨 주세요."
         case .inputTooLong:
             "글이 너무 길어요. \(AIOutput.inputLimit)자 이내로 줄여 주세요."
         case .contextTooLong:

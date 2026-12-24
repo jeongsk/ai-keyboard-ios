@@ -43,6 +43,8 @@ final class KeyboardViewController: UIInputViewController {
     private var aiLastTask: AITask?
     /// 파일 읽기·쓰기는 키 입력 밖에서 차례대로 한다.
     private let storeQueue = DispatchQueue(label: "user-store", qos: .utility)
+    /// 커서를 뺐다 되돌리는 동안 문맥이 잠시 옛 값으로 보일 수 있다.
+    private var settling = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -137,6 +139,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
+        // 커서를 뺐다 되돌리는 동안의 중간 문맥으로 단어 상태나 AI 미리 보기를 취소하지 않는다.
+        guard !settling else { return }
         session.textDidChange()
         configure()
         checkAIAfterTextChange()
@@ -144,10 +148,34 @@ final class KeyboardViewController: UIInputViewController {
 
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
+        guard !settling else { return }
         session.textDidChange()
         checkAIAfterTextChange()
         // 선택한 글이 생기면 되돌리기 칸을 숨긴다.
         showBar()
+    }
+
+    /// Safari는 '전체 선택'을 알려 주지 않아(selectedText nil, 문맥은 옛 값) 첫 deleteBackward가 글 전체를 지운다.
+    /// 커서를 한 글자 뒤로 뺐다 되돌려 선택을 풀고, 잠시 뒤 갱신된 문맥을 읽는다.
+    /// -1과 +1을 붙여 부르면 Safari가 합쳐 선택이 풀리지 않으므로 사이에도 150ms를 둔다.
+    /// -1 뒤 150ms 시점의 문맥을 돌려준다.
+    @discardableResult
+    private func settleCaret() async -> (before: String?, after: String?) {
+        settling = true
+        // 커서가 옮겨진 사이 친 글자가 엉뚱한 곳에 들어가지 않게 입력을 막는다.
+        keyboard.isUserInteractionEnabled = false
+        defer {
+            keyboard.isUserInteractionEnabled = true
+            settling = false
+            configure()
+        }
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
+        try? await Task.sleep(for: .milliseconds(150))
+        let stepped = (before: textDocumentProxy.documentContextBeforeInput,
+                       after: textDocumentProxy.documentContextAfterInput)
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: 1)
+        try? await Task.sleep(for: .milliseconds(150))
+        return stepped
     }
 
     /// 글 칸에 맞춘다. 칸이 바뀌었을 때만 판을 새로 고른다.
@@ -405,10 +433,24 @@ final class KeyboardViewController: UIInputViewController {
         UIDevice.current.playInputClick()
         switch item.style {
         case .undo:
+            guard !settling else { return }
             // 선택한 글이 있으면 되돌리지 않는다.
             guard (textDocumentProxy.selectedText ?? "").isEmpty else { return }
             if session.canUndoRewrite {
-                session.undoRewrite()
+                // 커서를 옮긴 뒤 돌아온 문맥으로 되돌릴 수 있을 때만 되돌린다.
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.settleCaret()
+                    if (self.textDocumentProxy.selectedText ?? "").isEmpty, self.session.canUndoRewrite {
+                        self.session.undoRewrite()
+                    } else {
+                        self.session.textDidChange()
+                    }
+                    self.candidates = []
+                    self.requested = nil
+                    self.update()
+                }
+                return
             } else if session.deletedLine != nil {
                 session.restoreDeletedLine()
             } else {
@@ -498,7 +540,13 @@ final class KeyboardViewController: UIInputViewController {
         guard let target = session.rewriteTarget(selection: textDocumentProxy.selectedText) else {
             aiTarget = nil
             aiTask = nil
-            keyboard.ai = .failed(title: task.title, message: AIError.emptyInput.message)
+            // 커서 뒤에 글이 있으면 커서를 끝으로 옮기라는 안내를 띄운다.
+            // Safari는 마침표로 끝난 글 끝에서 앞글을 알려 주지 않는다.
+            let after = textDocumentProxy.documentContextAfterInput ?? ""
+            let error: AIError = after.contains(where: { !$0.isWhitespace }) || textDocumentProxy.hasText
+                ? .noTextBeforeCursor
+                : .emptyInput
+            keyboard.ai = .failed(title: task.title, message: error.message)
             return
         }
         aiTarget = target
@@ -536,12 +584,35 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func applyAI() {
-        guard aiAllowed, let target = aiTarget, let result = aiResult else { return }
-        let title = aiLastTask?.title ?? "AI"
-        guard session.rewrite(target, with: result, selection: textDocumentProxy.selectedText) else {
-            aiResult = nil
-            aiTarget = nil
-            keyboard.ai = .failed(title: title, message: "글이 바뀌어 바꿀 수 없어요. 다시 시도해 주세요.")
+        guard aiAllowed, !settling, let target = aiTarget, let result = aiResult else { return }
+        // 선택은 기다리기 전에 지금 값이 그대로인지 본다.
+        if target.isSelection, textDocumentProxy.selectedText != target.source {
+            failAIApply("글이 바뀌어 바꿀 수 없어요. 다시 시도해 주세요.")
+            return
+        }
+        let request = aiRequestID
+        Task { [weak self] in
+            guard let self else { return }
+            let stepped = await self.settleCaret()
+            guard request == self.aiRequestID, self.aiAllowed,
+                  let target = self.aiTarget, let result = self.aiResult else { return }
+            if target.isSelection {
+                let settledBefore = self.textDocumentProxy.documentContextBeforeInput
+                guard target.isVerified(steppedBefore: stepped.before, steppedAfter: stepped.after,
+                                        settledBefore: settledBefore) else {
+                    self.failAIApply("선택한 글을 모두 읽지 못해 바꾸지 않았어요. 한두 문장씩 선택해 주세요.")
+                    return
+                }
+            }
+            self.commitAI(target, with: result, verified: target.isSelection)
+        }
+    }
+
+    /// 실제로 글을 바꾼다.
+    private func commitAI(_ target: InputSession.RewriteTarget, with result: String, verified: Bool = false) {
+        guard session.rewrite(target, with: result, selection: textDocumentProxy.selectedText,
+                              verified: verified) else {
+            failAIApply("글이 바뀌어 바꿀 수 없어요. 다시 시도해 주세요.")
             return
         }
         // 적용하면 결과는 메모리에서 지운다.
@@ -551,6 +622,15 @@ final class KeyboardViewController: UIInputViewController {
         requested = nil
         suggestionTask?.cancel()
         update()
+    }
+
+    /// 바꾸지 못했을 때 결과를 비우고 이유를 알린다.
+    private func failAIApply(_ message: String) {
+        let title = aiLastTask?.title ?? "AI"
+        aiResult = nil
+        aiTarget = nil
+        session.textDidChange()
+        keyboard.ai = .failed(title: title, message: message)
     }
 
     /// 패널이 떠 있는 동안 글 칸 알림이 와도 내용이 그대로면 닫지 않는다.
