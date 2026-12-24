@@ -36,7 +36,7 @@ private func next(_ context: String, _ layout: InputLayout, followers: [String: 
 @Test func firstWordOfSentence() {
     #expect(next("", .english).count == 3)
     #expect(next("Thank you. ", .english) == next("", .english))
-    #expect(next("", .korean).count == 3)
+    #expect(next("", .korean).isEmpty)
     #expect(next("3 ", .english).isEmpty)
 }
 

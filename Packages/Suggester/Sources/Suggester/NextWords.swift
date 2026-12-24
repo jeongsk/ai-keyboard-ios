@@ -60,6 +60,7 @@ extension Lexicon {
             for (i, p) in words { scores[i] = p }
         }
         guard let last = context.last else {
+            // 한국어 문장 첫 낱말은 재어 보니 거의 맞지 않아(상위 3개 0.7~4.1%) 표에 없다.
             guard context.startsSentence else { return [] }
             mix(.opening)
             return top(scores, [:])

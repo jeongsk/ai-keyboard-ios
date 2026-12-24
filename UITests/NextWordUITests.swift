@@ -54,9 +54,10 @@ final class NextWordUITests: XCTestCase {
         XCTAssertTrue(app.textFields["newWord"].waitForExistence(timeout: 5))
     }
 
-    /// 빈 칸에서 후보만 눌러 세 단어를 잇는다.
+    /// 빈 영어 칸에서 후보만 눌러 세 단어를 잇는다.
     func testPicksWordsOneAfterAnother() {
         focus()
+        if app.keys["q"].label == "ㅂ" { app.keys["language"].tap() }
         var expected = ""
         for step in 1...3 {
             XCTAssertTrue(app.buttons["candidate-0"].waitForExistence(timeout: 3), "\(step)번째 추천 없음")

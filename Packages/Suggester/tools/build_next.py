@@ -151,7 +151,8 @@ def table(counts, index, language, settings):
         t = sum(c.values())
         for word, n in c.items():
             opening[word] += n / t / len(counts.openings)
-    rows.append((OPENING << 60, 0.0, opening.most_common(12)))
+    if language == "en":  # 한국어 첫 낱말은 Tatoeba 밖에서 거의 맞지 않아 권하지 않는다.
+        rows.append((OPENING << 60, 0.0, opening.most_common(12)))
     for key, c in counts.contexts.items():
         kind = key >> 60
         least, keep = {SUFFIX: (5, 12), WORD: (settings["word_least"], settings["word_keep"]),

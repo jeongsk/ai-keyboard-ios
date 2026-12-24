@@ -80,13 +80,13 @@ struct UserDictionaryView: View {
                     learned = store.learned
                     pairCount = store.pairs.count
                 }
-                if pairCount > 0 {
-                    LabeledContent("이어 쓴 단어 조합", value: "\(pairCount)개")
-                        .accessibilityIdentifier("learnedPairs")
-                }
                 if !learned.isEmpty || pairCount > 0 {
                     Button("모두 지우기", role: .destructive) { confirmingClear = true }
                         .accessibilityIdentifier("clearLearned")
+                }
+                if pairCount > 0 {
+                    LabeledContent("이어 쓴 단어 조합", value: "\(pairCount)개")
+                        .accessibilityIdentifier("learnedPairs")
                 }
             } header: {
                 Text("자주 쓰는 단어")
