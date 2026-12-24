@@ -26,6 +26,15 @@ final class AITests: XCTestCase {
         return text == field.placeholderValue ? "" : text
     }
 
+    // 적용이 늦게 반영되는 경우까지 최대 3초 기다린다.
+    private func expectValue(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(3)
+        while value != expected && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertEqual(value, expected, file: file, line: line)
+    }
+
     private func focus() {
         field.tap()
         XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 10))
@@ -87,11 +96,11 @@ final class AITests: XCTestCase {
         XCTAssertEqual(result.value as? String, "결과 글")
         screenshot("ai-preview")
         app.buttons["ai-apply"].tap()
-        XCTAssertEqual(value, "결과 글")
+        expectValue("결과 글")
         XCTAssertTrue(candidate(0).waitForExistence(timeout: 3))
         XCTAssertEqual(candidate(0).label, "↩ 되돌리기")
         candidate(0).tap()
-        XCTAssertEqual(value, "가나")
+        expectValue("가나")
     }
 
     func testToneMenuAndChoice() {
@@ -107,7 +116,7 @@ final class AITests: XCTestCase {
         app.buttons["ai-tone-2"].tap()
         XCTAssertTrue(app.buttons["ai-apply"].waitForExistence(timeout: 5))
         app.buttons["ai-apply"].tap()
-        XCTAssertEqual(value, "결과 글")
+        expectValue("결과 글")
     }
 
     func testKeyClosesMenuAndStillTypes() {
@@ -169,7 +178,7 @@ final class AITests: XCTestCase {
         app.buttons["ai-refine"].tap()
         XCTAssertTrue(app.buttons["ai-apply"].waitForExistence(timeout: 5))
         app.buttons["ai-apply"].tap()
-        XCTAssertEqual(value, "결과 글")
+        expectValue("결과 글")
         XCTAssertTrue(candidate(0).waitForExistence(timeout: 3))
         XCTAssertEqual(candidate(0).label, "↩ 되돌리기")
         tap("s")

@@ -39,6 +39,13 @@ private final class RewriteField: TextClient {
         cursor = lower
     }
 
+    /// 선택을 풀고 커서를 선택 끝에 둔다.
+    func settleSelection() {
+        guard let range = selectionRange else { return }
+        selectionRange = nil
+        cursor = range.upperBound
+    }
+
     func insertText(_ s: String) {
         inserts.append(s)
         let range = selectionRange ?? cursor..<cursor
@@ -145,14 +152,99 @@ private final class RewriteClock { var now = 0.0 }
     #expect(target.isSelection)
     #expect(target.text == "바꿀 글")
     #expect(target.source == "바꿀 글")
+    field.settleSelection()
 
-    #expect(session.rewrite(target, with: "새 글", selection: field.selectedText))
+    #expect(session.rewrite(target, with: "새 글", selection: field.selectedText, verified: true))
     #expect(field.text == "앞부분 새 글 뒤부분")
     #expect(field.inserts == ["새 글"])
-    #expect(field.deletes == 0)
+    #expect(field.deletes == "바꿀 글".count)
     #expect(session.canUndoRewrite)
     #expect(session.undoRewrite())
     #expect(field.text == "앞부분 바꿀 글 뒤부분")
+    #expect(field.selectedText == nil)
+}
+
+@MainActor @Test func doesNotVerifyTruncatedMiddleSelection() {
+    let source = "첫 문장 가운데 마지막 문장"
+    let truncated = "첫 문장 마지막 문장"
+    let target = InputSession.RewriteTarget(text: truncated, leading: "", trailing: "",
+                                            isSelection: true, source: source)
+    #expect(!target.isVerified(steppedBefore: truncated, steppedAfter: "", settledBefore: truncated))
+}
+
+@MainActor @Test func verifiesSelectionContext() {
+    let target = InputSession.RewriteTarget(text: "바꿀 글", leading: "", trailing: "",
+                                            isSelection: true, source: "바꿀 글")
+    #expect(target.isVerified(steppedBefore: "", steppedAfter: nil, settledBefore: "앞부분 바꿀 글"))
+}
+
+@MainActor @Test func verifiesSteppedContextWithoutSettledBefore() {
+    let target = InputSession.RewriteTarget(text: "바꿀 글", leading: "", trailing: "",
+                                            isSelection: true, source: "바꿀 글")
+    #expect(target.isVerified(steppedBefore: "앞부분 바꿀 ", steppedAfter: "글 뒤", settledBefore: nil))
+    #expect(!target.isVerified(steppedBefore: "앞부분 바꿀", steppedAfter: "다른 글", settledBefore: nil))
+}
+
+@MainActor @Test func verifiesOneCharacterSelection() {
+    let target = InputSession.RewriteTarget(text: "글", leading: "", trailing: "",
+                                            isSelection: true, source: "글")
+    #expect(target.isVerified(steppedBefore: nil, steppedAfter: "글 뒤", settledBefore: nil))
+    #expect(!target.isVerified(steppedBefore: nil, steppedAfter: "다른 글", settledBefore: nil))
+    #expect(target.isVerified(steppedBefore: nil, steppedAfter: nil, settledBefore: "앞 글"))
+}
+
+@MainActor @Test func preservesTextAfterSelection() throws {
+    let original = "앞부분 바꿀 글 뒤부분"
+    let field = RewriteField(original)
+    field.select("바꿀 글")
+    let session = InputSession(client: field)
+    let target = try #require(session.rewriteTarget(selection: field.selectedText))
+    field.settleSelection()
+
+    #expect(session.rewrite(target, with: "새 글", selection: field.selectedText, verified: true))
+    #expect(field.text == "앞부분 새 글 뒤부분")
+    #expect(field.inserts == ["새 글"])
+    #expect(field.deletes == "바꿀 글".count)
+    #expect(session.undoRewrite())
+    #expect(field.text == original)
+}
+
+@MainActor @Test func refusesUnverifiedSelection() throws {
+    let field = RewriteField("앞부분 바꿀 글 뒤부분")
+    field.select("바꿀 글")
+    let session = InputSession(client: field)
+    let target = try #require(session.rewriteTarget(selection: field.selectedText))
+    field.settleSelection()
+
+    #expect(!session.rewrite(target, with: "새 글", selection: field.selectedText))
+    #expect(!session.rewrite(target, with: "새 글", selection: field.selectedText, verified: false))
+    #expect(field.text == "앞부분 바꿀 글 뒤부분")
+    #expect(field.inserts.isEmpty && field.deletes == 0)
+
+    field.select("바꿀 글")
+    #expect(!session.rewrite(target, with: "새 글", selection: "바꿀 글", verified: true))
+    #expect(field.text == "앞부분 바꿀 글 뒤부분")
+    #expect(field.inserts.isEmpty && field.deletes == 0)
+}
+
+@MainActor @Test func verifiesEmojiEndingSelection() throws {
+    let flag = "🇰🇷"
+    let source = "대한민국 \(flag)"
+    let original = "앞 \(source) 뒤"
+    let field = RewriteField(original)
+    field.select(source)
+    let session = InputSession(client: field)
+    let target = try #require(session.rewriteTarget(selection: field.selectedText))
+    field.settleSelection()
+
+    #expect(target.isVerified(steppedBefore: "앞 대한민국 ", steppedAfter: flag + " 뒤", settledBefore: nil))
+    #expect(target.isVerified(steppedBefore: "앞 대한민국 ", steppedAfter: flag + " 뒤",
+                              settledBefore: field.contextBefore))
+    #expect(session.rewrite(target, with: "한국", selection: field.selectedText, verified: true))
+    #expect(field.text == "앞 한국 뒤")
+    #expect(session.undoRewrite())
+    #expect(field.text == original)
+    #expect(field.selectedText == nil)
 }
 
 @MainActor @Test func rewritesAndUndoesLongText() throws {
@@ -327,4 +419,140 @@ func nextKeyClearsUndo(_ action: String) throws {
     #expect(session.rewrite(target, with: "바꾼 글", selection: nil))
     #expect(session.undoRewrite())
     #expect(learned.isEmpty && retracted.isEmpty)
+}
+
+@MainActor @Test func pendingWordBecomesTextAndUndoesToTyped() throws {
+    let field = RewriteField("자료 ")
+    let session = InputSession(client: field)
+    session.layout = .english
+    session.converter = { keys, typedOn, _ in
+        keys == "rkwurkf" && typedOn == .english ? "가져갈께요" : nil
+    }
+    for key in "rkwurkf" { session.type(letter: key) }
+    #expect(field.text == "자료 rkwurkf")
+    #expect(session.pendingReplacement == "가져갈께요")
+    let inserts = field.inserts.count
+    let deletes = field.deletes
+
+    let target = try #require(session.rewriteTarget(selection: nil))
+    #expect(target.text == "자료 가져갈께요")
+    #expect(target.source == "자료 rkwurkf")
+    #expect(target.leading.isEmpty && target.trailing.isEmpty)
+    #expect(!target.isSelection)
+    // 대상 찾기는 글 칸을 바꾸지 않는다.
+    #expect(field.text == "자료 rkwurkf")
+    #expect(field.inserts.count == inserts && field.deletes == deletes)
+
+    #expect(session.rewrite(target, with: "가져갈게요", selection: nil))
+    #expect(field.text == "가져갈게요")
+    #expect(session.undoRewrite())
+    #expect(field.text == "자료 rkwurkf")
+}
+
+@MainActor @Test func pendingWordNotReplacedWhenExceptionOrDisabled() throws {
+    for (exception, enabled) in [(true, true), (false, false)] {
+        let field = RewriteField("자료 ")
+        let session = InputSession(client: field)
+        session.layout = .english
+        session.converter = { keys, typedOn, _ in
+            keys == "dkssud" && typedOn == .english ? "안녕" : nil
+        }
+        if exception { session.exceptions = ["dkssud"] }
+        if !enabled { session.conversionEnabled = false }
+        for key in "dkssud" { session.type(letter: key) }
+        #expect(session.pendingReplacement == nil)
+
+        let target = try #require(session.rewriteTarget(selection: nil))
+        #expect(target.text == "자료 dkssud")
+        #expect(target.source == "자료 dkssud")
+    }
+}
+
+@MainActor @Test func pendingWordNotReplacedWhenSelectionExists() throws {
+    let field = RewriteField("")
+    let session = InputSession(client: field)
+    session.layout = .english
+    session.converter = { keys, typedOn, _ in
+        keys == "dkssud" && typedOn == .english ? "안녕" : nil
+    }
+    for key in "dkssud" { session.type(letter: key) }
+    #expect(session.pendingReplacement == "안녕")
+    field.select("dkssud")
+
+    let target = try #require(session.rewriteTarget(selection: field.selectedText))
+    #expect(target.isSelection)
+    #expect(target.text == "dkssud")
+    #expect(target.source == "dkssud")
+}
+
+@MainActor @Test func restoresPendingWordAfterUndoRewrite() throws {
+    let field = RewriteField("자료 ")
+    let session = InputSession(client: field)
+    session.layout = .english
+    session.converter = { keys, typedOn, _ in
+        keys == "rkwurkfRpdy" && typedOn == .english ? "가져갈게요" : nil
+    }
+    for key in "rkwurkfRpdy" { session.type(letter: key) }
+    #expect(field.text == "자료 rkwurkfRpdy")
+    #expect(session.pendingReplacement == "가져갈게요")
+
+    let target = try #require(session.rewriteTarget(selection: nil))
+    #expect(target.text == "자료 가져갈게요")
+    #expect(session.rewrite(target, with: "가져갈게요", selection: nil))
+    #expect(session.undoRewrite())
+    #expect(field.text == "자료 rkwurkfRpdy")
+    #expect(session.currentWord == "rkwurkfRpdy")
+
+    let again = try #require(session.rewriteTarget(selection: nil))
+    #expect(again.text == "자료 가져갈게요")
+}
+
+@MainActor @Test func convertsPendingWordWithSpaceAfterUndoRewrite() throws {
+    let field = RewriteField("자료 ")
+    let session = InputSession(client: field)
+    session.layout = .english
+    session.converter = { keys, typedOn, _ in
+        keys == "rkwurkfRpdy" && typedOn == .english ? "가져갈게요" : nil
+    }
+    for key in "rkwurkfRpdy" { session.type(letter: key) }
+    let target = try #require(session.rewriteTarget(selection: nil))
+    #expect(session.rewrite(target, with: "가져갈게요", selection: nil))
+    #expect(session.undoRewrite())
+
+    session.space()
+    #expect(field.text == "자료 가져갈게요 ")
+}
+
+@MainActor @Test func restoresComposingSyllableAfterUndoRewrite() throws {
+    let field = RewriteField("")
+    let session = InputSession(client: field)
+    session.layout = .korean
+    for key in "dks" { session.type(letter: key) }
+    #expect(field.text == "안")
+
+    let target = try #require(session.rewriteTarget(selection: nil))
+    #expect(session.rewrite(target, with: "네", selection: nil))
+    #expect(field.text == "네")
+    #expect(session.undoRewrite())
+    #expect(field.text == "안")
+
+    session.backspace()
+    #expect(field.text == "아")
+}
+
+@MainActor @Test func doesNotRestoreWordStateAfterLayoutChange() throws {
+    let field = RewriteField("자료 ")
+    let session = InputSession(client: field)
+    session.layout = .english
+    session.converter = { keys, typedOn, _ in
+        keys == "dkssud" && typedOn == .english ? "안녕" : nil
+    }
+    for key in "dkssud" { session.type(letter: key) }
+    let target = try #require(session.rewriteTarget(selection: nil))
+    #expect(session.rewrite(target, with: "안녕하세요", selection: nil))
+    session.layout = .korean
+    #expect(session.undoRewrite())
+    #expect(field.text == "자료 dkssud")
+    #expect(session.currentWord.isEmpty)
+    #expect(session.pendingReplacement == nil)
 }

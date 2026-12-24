@@ -143,6 +143,10 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
         #expect(AIError.modelUnavailable.message == "이 모델은 쓸 수 없어요. 앱 설정에서 모델 이름을 확인해 주세요.")
         #expect(AIError.contextTooLong.message == "이 AI가 한 번에 고치기에는 글이 길어요. 일부만 선택해 다시 시도해 주세요.")
     }
+
+    @Test func noTextBeforeCursorMessage() {
+        #expect(AIError.noTextBeforeCursor.message == "커서 앞의 글을 읽지 못했어요. 고칠 글을 선택하거나 커서를 글 끝으로 옮겨 주세요.")
+    }
 }
 
 @Suite struct AIOutputTests {
