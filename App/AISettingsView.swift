@@ -70,6 +70,10 @@ struct AISettingsView: View {
             } footer: {
                 Text("OpenRouter를 고르면 버튼을 눌렀을 때 고칠 글이 OpenRouter와 모델 제공사로 전송되고 유료입니다. 글을 보관하지 않는 제공사만 쓰도록 요청합니다. OpenRouter를 쓰려면 설정에서 ‘전체 접근 허용’이 필요합니다. Apple Intelligence는 기기 안에서 처리합니다. API 키는 이 기기의 키체인에만 저장합니다.")
             }
+            Section {
+                NavigationLink("OpenRouter 사용량") { OpenRouterUsageView() }
+                    .accessibilityIdentifier("openRouterUsage")
+            }
         }
         .navigationTitle("AI")
         .scrollDismissesKeyboard(.interactively)

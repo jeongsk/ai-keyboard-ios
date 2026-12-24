@@ -39,6 +39,24 @@
 - 비밀번호, 주소, 이메일, 숫자, 전화번호, 인증번호, 카드, 자동 교정을 끈 칸에서는 AI 버튼을 숨긴다. 앱이 칸 종류를 알려 주지 않으면 구별하지 못한다. 앱 설정에서 AI 버튼을 끌 수 있다.
 - 화면 동작은 시뮬레이터에서 가짜 AI 응답으로 시험했고, 메시지·미리 알림·Safari에서는 실제 Apple 모델로도 바꾸기를 시험했다. 지시문은 Mac의 Apple 모델에 예문 13개를 넣어 눈으로 확인만 했다(정식 측정 아님). 맞춤법을 놓치거나('몇일'을 '며칠'로 못 고침) 말투를 바꾸는 경우가 있었다('알려줘' → '알려주세요'). OpenRouter 실제 호출과 실기기는 아직 확인하지 않았다.
 
+## OpenRouter 사용량 (2026-12-24)
+공식 문서([키 정보](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key), [한도](https://openrouter.ai/docs/api/reference/limits), [크레딧](https://openrouter.ai/docs/api/api-reference/credits/get-credits), [활동](https://openrouter.ai/docs/api/api-reference/analytics/get-user-activity), [usage](https://openrouter.ai/docs/use-cases/usage-accounting))에서 2026-12-24에 확인했다.
+
+| 값 | API | 일반 키 |
+|---|---|---|
+| 이 키의 오늘·이번 주·이번 달(UTC)·전체 비용, 한도, 남은 한도 | `GET /api/v1/key` | 됨 |
+| 계정 잔액(`total_credits - total_usage`) | `GET /api/v1/credits` | 관리용 키, 또는 조직 관리자·소유자가 만든 키만. 그 밖은 403. 개인 계정의 일반 키로 되는지는 문서만으로 확정하지 못함 |
+| 최근 30일의 일자별 내역 | `GET /api/v1/activity` | 안 됨(관리용 키 필요) |
+| 요청 한 건의 비용과 토큰 수 | 응답의 `usage.cost`, `prompt_tokens`, `completion_tokens` | 됨. 항상 들어 있고 따로 요청하지 않음. 1크레딧 = 1달러 |
+
+- 일반 키로 지난 날짜의 내역을 받을 수 없으므로 일자별·월별은 응답의 `usage`를 기기에서 더한다. 권한이 큰 관리용 키는 받지 않는다.
+- App Group의 UserDefaults에 날짜별 비용, 요청 수, 토큰 수만 둔다. 새로 기록할 때 이번 달을 포함해 13개월보다 오래된 것을 지운다. 글, 모델 이름, 요청 시각은 저장하지 않는다. 월별은 일별에서 계산한다.
+- 날짜는 서버와 견줄 수 있게 UTC로 자른다(한국에서는 오전 9시에 바뀜).
+- 결과가 잘리거나 거부돼도 비용이 들 수 있어, 응답에 `usage`가 있으면 센다. 응답 전에 취소하거나 끊긴 요청은 셀 수 없다.
+- 민감한 칸에서는 AI 요청을 시작할 수 없으므로 기록도 생기지 않는다.
+- 서버 값과 기기에서 센 값은 화면에서 구역을 나눈다. 계정 잔액은 한 번 물어보고 403이면 볼 수 없다고 알린다.
+- 가짜 응답으로만 시험했다.
+
 ## 범위
 | 단계 | 내용 |
 |---|---|
@@ -78,6 +96,7 @@ Apple 모델의 답장 제안은 시뮬레이터와 실기기 모두 질문을 �
 ## 실기기에서 확인할 것
 - OpenRouter용 API 키가 앱과 키보드 확장의 Keychain에서 공유되는가
 - OpenRouter 실제 호출이 되는가
+- 실제 호출 뒤 사용량 화면의 서버 값과 기기 값이 맞는가, 본인 키로 계정 잔액이 보이는가
 - 메시지, 카카오톡, 메모, Safari에서 AI 결과로 바꾸기와 되돌리기가 되는가
 - AI 기능을 켠 뒤 키보드 메모리가 한도 안에 남는가
 - 카카오톡 등에서 AI 버튼이 보이는가(자동 교정을 끈 칸은 숨김)

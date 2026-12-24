@@ -12,6 +12,11 @@ enum AIService {
         if let stub = SharedSettings.aiStub {
             try await Task.sleep(for: .milliseconds(500))
             if stub == "error" { throw AIError.offline }
+            // OpenRouter를 골랐으면 가짜 응답으로 사용량 기록까지 거친다. 네트워크는 쓰지 않는다.
+            if engine == .openRouter {
+                guard hasFullAccess else { throw AIError.needsFullAccess }
+                return try await openRouter(key: "stub", transport: stubTransport(stub)).run(task, input: input)
+            }
             return stub
         }
         #endif
@@ -23,10 +28,31 @@ enum AIService {
             // 전체 접근 허용과 키가 없으면 요청을 보내지 않는다.
             guard hasFullAccess else { throw AIError.needsFullAccess }
             guard let key = KeychainStore.readOpenRouterKey(), !key.isEmpty else { throw AIError.missingKey }
-            let client = OpenRouterClient(key: key, model: SharedSettings.aiModel)
-            return try await client.run(task, input: input)
+            return try await openRouter(key: key).run(task, input: input)
         }
     }
+
+    /// 응답의 비용과 토큰 수만 날짜별 합계에 더한다.
+    private static func openRouter(
+        key: String, transport: @escaping OpenRouterClient.Transport = OpenRouterClient.defaultTransport
+    ) -> OpenRouterClient {
+        OpenRouterClient(key: key, model: SharedSettings.aiModel, transport: transport) { usage in
+            UsageLedger(defaults: SharedSettings.defaults).record(usage)
+        }
+    }
+
+    #if DEBUG
+    private static func stubTransport(_ text: String) -> OpenRouterClient.Transport {
+        { request in
+            let body: [String: Any] = [
+                "choices": [["message": ["content": text], "finish_reason": "stop"]],
+                "usage": ["prompt_tokens": 120, "completion_tokens": 30, "cost": 0.000027],
+            ]
+            return (try JSONSerialization.data(withJSONObject: body),
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    #endif
 
     private static func runApple(task: AITask, input: String) async throws -> String {
         let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
