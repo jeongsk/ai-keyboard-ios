@@ -1,7 +1,7 @@
 /// 틀린 것이 확실한 맞춤법과 줄임표. 사전에 있어도 고친다(자막 자료에는 틀린 말도 있다).
 /// tools/build_tables.py의 MISSPELLED와 맞춘다.
-enum Spelling {
-    static func korean(_ text: String) -> String? {
+public enum Spelling {
+    public static func korean(_ text: String) -> String? {
         var fixed = text.replacing("됬", with: "됐")
         if fixed == "안되요" { return "안 돼요" }
         if fixed.hasSuffix("되요") { fixed = fixed.dropLast(2) + "돼요" }

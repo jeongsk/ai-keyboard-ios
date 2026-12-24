@@ -15,3 +15,8 @@ final class SuggestionEngine: Sendable {
         return (result.autoReplacement, result.candidates)
     }
 }
+
+extension SuggestionEngine {
+    /// AI 다듬기가 모델 앞뒤에 거는 낱말 맞춤법. 사전 없이 도는 규칙이다.
+    static let spelling: @Sendable (String) -> String? = { Spelling.korean($0) }
+}

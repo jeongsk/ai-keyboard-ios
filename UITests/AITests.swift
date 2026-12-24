@@ -197,6 +197,26 @@ final class AITests: XCTestCase {
         }
     }
 
+    /// 다듬기만 맞춤법 규칙을 거친 글을 보여 주고, 바꾸면 표시 없이 그 글이 들어간다.
+    func testRefineAppliesSpellingRulesOnlyToRefine() {
+        relaunch(["-reset", "-aiStub", "금새 됬어"])
+        focus()
+        type("gk")
+        let result = app.descendants(matching: .any)["ai-result"].firstMatch
+        openAI()
+        app.buttons["ai-tones"].tap()
+        app.buttons["ai-tone-0"].tap()
+        XCTAssertTrue(app.buttons["ai-apply"].waitForExistence(timeout: 3))
+        XCTAssertEqual(result.value as? String, "금새 됬어")
+        app.buttons["ai-close"].tap()
+        openAI()
+        app.buttons["ai-refine"].tap()
+        XCTAssertTrue(app.buttons["ai-apply"].waitForExistence(timeout: 3))
+        XCTAssertEqual(result.value as? String, "금세 됐어")
+        app.buttons["ai-apply"].tap()
+        expectValue("금세 됐어")
+    }
+
     func testEmptyFieldShowsNotice() {
         focus()
         XCTAssertEqual(value, "")

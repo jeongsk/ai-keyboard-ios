@@ -8,6 +8,14 @@ enum AIService {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.emptyInput }
         guard input.count <= AIOutput.inputLimit else { throw AIError.inputTooLong }
 
+        // 다듬기는 어느 엔진이든 맞춤법 규칙을 앞뒤에 건다.
+        return try await task.rewrite(input, spelling: SuggestionEngine.spelling) { input in
+            try await generate(task: task, input: input, engine: engine, hasFullAccess: hasFullAccess)
+        }
+    }
+
+    private static func generate(task: AITask, input: String, engine: AIEngine,
+                                 hasFullAccess: Bool) async throws -> String {
         #if DEBUG
         if let stub = SharedSettings.aiStub {
             try await Task.sleep(for: .milliseconds(500))
