@@ -58,7 +58,7 @@ private final class SuggestionBar: UIView {
         }
         for _ in 0..<2 {
             let line = UIView()
-            line.backgroundColor = .separator
+            line.backgroundColor = .themeSeparator
             addSubview(line)
             dividers.append(line)
         }
@@ -122,20 +122,6 @@ private struct Key {
     }
 }
 
-// 키보드의 다른 패널도 같은 색을 쓴다.
-extension UIColor {
-    static func dynamic(_ light: UIColor, _ dark: UIColor) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }
-    // 순정(iOS 27) 화면에서 잰 색. 어두운 화면의 키는 배경 위 반투명 흰색이다.
-    static let key = dynamic(.white, UIColor(white: 1, alpha: 0.163))
-    static let pressedKey = dynamic(UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1), UIColor(white: 1, alpha: 0.34))
-    static let barText = dynamic(UIColor(white: 0, alpha: 0.7), UIColor(white: 1, alpha: 0.6))
-    static let barTextHighlighted = dynamic(UIColor(white: 0, alpha: 0.8), .white)
-    static let barHighlight = dynamic(UIColor(white: 1, alpha: 0.31), UIColor(white: 1, alpha: 0.37))
-    static let popup = dynamic(.white, UIColor(white: 0.42, alpha: 1))
-}
-
 private final class KeyView: UIView {
     let key: Key
     private let title = UILabel()
@@ -150,7 +136,7 @@ private final class KeyView: UIView {
         layer.cornerRadius = 9
         layer.cornerCurve = .continuous
 
-        let color: UIColor = key.prominent ? .white : .label
+        let color: UIColor = key.prominent ? .themeAccentText : .themeText
         if let symbol = key.symbol {
             icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))
             icon.tintColor = color
@@ -165,18 +151,18 @@ private final class KeyView: UIView {
             title.frame = bounds.offsetBy(dx: 0, dy: Self.titleOffset(key.title))
             addSubview(title)
         }
-        backgroundColor = key.prominent ? .systemBlue : .key
+        backgroundColor = key.prominent ? .themeAccent : .key
         // 순정처럼 스페이스 오른쪽 아래에 지금 자판을 작게 적는다.
         if let mark = key.mark {
             title.text = mark
             title.font = .systemFont(ofSize: 13)
-            title.textColor = .tertiaryLabel
+            title.textColor = .themeHint
             title.textAlignment = .right
             title.frame = CGRect(x: 0, y: bounds.maxY - 19, width: bounds.width - 7, height: 16)
         }
         // 스페이스 밀기 준비 중 바뀔 언어를 가운데에 보여 준다.
         prompt.font = .systemFont(ofSize: 16)
-        prompt.textColor = .label
+        prompt.textColor = .themeText
         prompt.textAlignment = .center
         prompt.frame = bounds.offsetBy(dx: 0, dy: -1)
         prompt.isHidden = true
@@ -201,7 +187,7 @@ private final class KeyView: UIView {
 
     var isPressed = false {
         didSet {
-            backgroundColor = key.prominent ? .systemBlue : (isPressed && !key.showsPopup ? .pressedKey : .key)
+            backgroundColor = key.prominent ? .themeAccent : (isPressed && !key.showsPopup ? .pressedKey : .key)
         }
     }
 
@@ -267,10 +253,11 @@ private final class PopupView: UIView {
         let title = UILabel(frame: head)
         title.text = key.title
         title.font = .systemFont(ofSize: 34)
+        title.textColor = .themeText
         title.textAlignment = .center
         addSubview(title)
         updateColor()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PopupView, _) in view.updateColor() }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, KeyboardThemeTrait.self]) { (view: PopupView, _) in view.updateColor() }
     }
 
     private var shape: CAShapeLayer?
@@ -383,6 +370,7 @@ final class KeyboardView: UIInputView {
     private var menuTouchOnKey = false
     private let bar = SuggestionBar()
     private let aiPanel = AIPanel()
+    private let themeBackground = ThemeBackground()
     private var showsSuggestionBar = false
     private var builtWidth: CGFloat = 0
 
@@ -391,10 +379,11 @@ final class KeyboardView: UIInputView {
         isMultipleTouchEnabled = true
         // 완전히 투명하면 확장에서 터치를 못 받는다.
         backgroundColor = UIColor(white: 0.5, alpha: 0.001)
+        addSubview(themeBackground)
         bar.onTap = { [unowned self] in onBar?($0) }
         addSubview(bar)
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
-        globeButton.tintColor = .label
+        globeButton.tintColor = .themeText
         globeButton.backgroundColor = .key
         globeButton.layer.cornerRadius = 9
         globeButton.accessibilityIdentifier = "globe"
@@ -414,6 +403,7 @@ final class KeyboardView: UIInputView {
 
     /// AI 줄과 추천 줄 자리를 상태에 맞춘다. 키 위치와 높이는 건드리지 않는다.
     private func layoutAI() {
+        themeBackground.frame = bounds
         aiPanel.frame = bounds
         bar.frame = ai == .button
             ? CGRect(x: 40, y: 0, width: max(0, bounds.width - 40), height: Self.barHeight)

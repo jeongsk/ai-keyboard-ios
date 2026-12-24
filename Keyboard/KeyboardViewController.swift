@@ -115,6 +115,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         session.exceptions = Set(SharedSettings.exceptions)
         refreshHaptics()
+        keyboard.theme = SharedSettings.theme
         fieldType = nil
         session.reset()
         // 앱에서 고친 사전은 다음에 뜰 때 반영한다.

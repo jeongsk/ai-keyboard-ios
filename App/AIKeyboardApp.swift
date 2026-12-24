@@ -18,6 +18,7 @@ struct AIKeyboardApp: App {
             SharedSettings.userStore.save(UserDictionary())
             SharedSettings.userStore.removeAllLearned()
         }
+        SharedSettings.applyThemeArguments(arguments)
         // 시험용 AI 결과. "-aiStub" 바로 뒤 값을 쓴다.
         if let index = arguments.firstIndex(of: "-aiStub"), index + 1 < arguments.count {
             SharedSettings.aiStub = arguments[index + 1]
@@ -106,6 +107,8 @@ struct ContentView: View {
                 }
                 .onChange(of: hapticStrength) { playHaptic() }
                 Section {
+                    NavigationLink("키보드 테마") { ThemeSettingsView() }
+                        .accessibilityIdentifier("themeSettings")
                     NavigationLink("사용자 사전") { UserDictionaryView() }
                         .accessibilityIdentifier("userDictionary")
                     NavigationLink("AI") { AISettingsView() }
