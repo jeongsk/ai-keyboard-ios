@@ -72,6 +72,18 @@ private final class Rig {
     #expect(rig.field.text == "hello you")
 }
 
+/// 같은 글을 손으로 다시 쳐도 옛 슬라이드로 착각하지 않는다.
+@MainActor @Test func typedTwinIsNotASlide() {
+    let rig = Rig()
+    rig.session.insertSlide("hello")
+    rig.type("hello")
+    rig.session.keepTyped()
+    #expect(rig.field.text == "hello hello ")
+    #expect(rig.session.slideWord == nil)
+    rig.session.backspace()
+    #expect(rig.field.text == "hello hello")
+}
+
 @MainActor @Test func slideFinishesTheTypedWordFirst() {
     let korean = Rig(.korean)
     korean.type("dhsmf")

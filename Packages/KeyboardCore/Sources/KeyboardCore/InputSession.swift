@@ -797,6 +797,7 @@ public final class InputSession {
         lastConversion = nil
         lastWasSpace = false
         autoSpace = false
+        slide = nil
         deletedLine = nil
         press = nil
     }
@@ -834,6 +835,7 @@ public final class InputSession {
         deletedLine = nil
         press = nil
         autoSpace = false
+        slide = nil
         let word = wordText
         let learnable = !word.isEmpty && !tainted
         var final = word
