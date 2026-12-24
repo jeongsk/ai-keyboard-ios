@@ -164,7 +164,8 @@ final class KeyboardViewController: UIInputViewController {
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
         session.shortcutsEnabled = !plain
         state.returnType = proxy.returnKeyType ?? .default
-        keyboard.overrideUserInterfaceStyle = proxy.keyboardAppearance == .dark ? .dark : .unspecified
+        // 밝은·어두운 모양은 시스템이 키보드 전체에 전달하는 trait을 그대로 따른다.
+        // keyboardAppearance는 늦게 바뀌어, 그 값으로 덮으면 배경은 밝은데 키만 어두워진다.
         keyboard.state = state
         update()
     }
