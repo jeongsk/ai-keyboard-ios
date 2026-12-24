@@ -36,14 +36,22 @@ public enum Typos {
         if word == "금새" { word = "금세" }
         if word.hasPrefix("왠만") { word = "웬만" + word.dropFirst(2) }
         if word.hasPrefix("않되"), word.count > 2 { word = "안 되" + word.dropFirst(2) }
-        for (wrong, right) in suffixes where word.hasSuffix(wrong) {
+        for (wrong, right) in suffixes where word.hasSuffix(wrong) && !isName(word) {
             word = word.dropLast(wrong.count) + right
         }
         return word == "뵈요" ? "봬요" : word
     }
 
+    /// "한올께", "셰릴께"처럼 올·릴로 끝나는 이름이 있어, 이 둘의 '께'는 흔한 동사 꼴만 고친다.
+    /// '께요'는 Spelling이 자판에서와 같게 고친다.
+    private static func isName(_ word: String) -> Bool {
+        word.wholeMatch(of: #/.*[올릴]께/#) != nil
+            && word.wholeMatch(of: #/((다녀|갔다|가져|갖고|데려|데리고|돌아|들어|들고|나|사|받아|찾아|알아|챙겨|내려|올라|따라|건너|넘어|모셔|빌려|타|먼저|다시)?올|.*(드|올|알|돌|다|내|빌|버|그|걸|차|때|살|뿌|들|말|흘|날|물|열|풀|끌|밀)릴)께/#) == nil
+    }
+
+    /// Spelling에 없는 것만 둔다. "할께요" 같은 '께요' 꼴은 Spelling이 고친다.
     private static let suffixes: [(String, String)] =
-        ["할", "갈", "볼", "줄", "올", "릴", "먹을", "있을"].flatMap { [($0 + "께", $0 + "게"), ($0 + "께요", $0 + "게요")] }
+        ["할", "갈", "볼", "줄", "올", "릴", "먹을", "있을"].map { ($0 + "께", $0 + "게") }
         + [("겠읍니다", "겠습니다"), ("었읍니다", "었습니다"), ("았읍니다", "았습니다")]
 
     private static func endsWithRieul(_ syllable: Substring) -> Bool {
