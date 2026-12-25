@@ -9,7 +9,7 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
                         SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
@@ -61,6 +61,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
+    @AppStorage(SharedSettings.doubleTapKey, store: SharedSettings.defaults) private var doubleTap = false
     @AppStorage(SharedSettings.slideTypingKey, store: SharedSettings.defaults) private var slideTyping = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -103,6 +104,12 @@ struct ContentView: View {
                     Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
+                }
+                Section {
+                    Toggle("두 번 눌러 쌍자음", isOn: $doubleTap)
+                        .accessibilityIdentifier("doubleTap")
+                } footer: {
+                    Text("ㅂ, ㅈ, ㄷ, ㄱ, ㅅ을 빠르게 두 번 누르면 ㅃ, ㅉ, ㄸ, ㄲ, ㅆ이 됩니다. ‘학교’처럼 같은 자음이 이어지는 말은 단어 사전으로 가려 그대로 둡니다. 잘못 바뀌면 조금 천천히 눌러 주세요.")
                 }
                 Section {
                     Toggle("슬라이드 입력", isOn: $slideTyping)

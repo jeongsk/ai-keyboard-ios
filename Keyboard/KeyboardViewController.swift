@@ -248,6 +248,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.spaceSwipeEnabled = SharedSettings.spaceSwipe
         if SharedSettings.slideTyping { loadSlideEngine() } else { slideEngine = nil }
         keyboard.slideEnabled = slideEngine != nil && !plain
+        session.doubleTapEnabled = SharedSettings.doubleTap
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
@@ -1073,6 +1074,7 @@ final class KeyboardViewController: UIInputViewController {
             let engine = await Task.detached(priority: .utility, operation: { try? SuggestionEngine() }).value
             guard let self, let engine else { return }
             self.engine = engine
+            session.koreanWeight = { engine.koreanWeight(prefix: $0) }
             requested = nil
             refreshSuggestions()
         }

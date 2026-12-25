@@ -6,6 +6,8 @@ final class SuggestionEngine: Sendable {
 
     init() throws { suggester = try Suggester() }
 
+    func koreanWeight(prefix: String) -> Double { suggester.koreanWeight(prefix: prefix) }
+
     func suggest(text: String, keys: String, korean: Bool, previousWord: String?, context: String,
                  words: [String], shortcuts: [String: String], learned: [String: Int], followers: [String: Int])
         -> (autoReplacement: String?, candidates: [String]) {

@@ -1,0 +1,54 @@
+import XCTest
+
+/// 앱에서 켠 뒤 실제 칸에서 두 번 눌러 쌍자음이 되는지 본다.
+@MainActor
+final class DoubleTapUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var field: XCUIElement { app.descendants(matching: .any)["sample"].firstMatch }
+    private var value: String { field.value as? String ?? "" }
+
+    private func start(on: Bool) {
+        app = XCUIApplication()
+        app.launchArguments = ["-reset"]
+        app.launch()
+        if on {
+            let toggle = app.switches["doubleTap"].firstMatch
+            for _ in 0..<5 where !toggle.isHittable { app.swipeUp() }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "double-tap-settings"
+            shot.lifetime = .keepAlways
+            add(shot)
+            toggle.switches.firstMatch.tap()
+            XCTAssertEqual(toggle.value as? String, "1")
+            for _ in 0..<5 where !field.isHittable { app.swipeDown() }
+        }
+        field.tap()
+        XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 10))
+        // 사전을 읽을 때까지 기다린다.
+        sleep(3)
+        if !["ㅂ", "ㅃ"].contains(app.keys["q"].label) { app.keys["language"].tap() }
+    }
+
+    func testDoubleTapMakesTenseConsonants() {
+        start(on: true)
+        app.keys["q"].doubleTap()
+        for key in "kd" { app.keys[String(key)].tap() }
+        XCTAssertEqual(value, "빵")
+        app.keys["space"].tap()
+        for key in "dh" { app.keys[String(key)].tap() }
+        app.keys["q"].doubleTap()
+        app.keys["k"].tap()
+        XCTAssertEqual(value, "빵 오빠")
+        app.keys["space"].tap()
+        for key in "gk" { app.keys[String(key)].tap() }
+        app.keys["r"].doubleTap()
+        app.keys["y"].tap()
+        XCTAssertEqual(value, "빵 오빠 학교")
+    }
+
+    func testOffByDefault() {
+        start(on: false)
+        app.keys["q"].doubleTap()
+        XCTAssertEqual(value, "ㅂㅂ")
+    }
+}

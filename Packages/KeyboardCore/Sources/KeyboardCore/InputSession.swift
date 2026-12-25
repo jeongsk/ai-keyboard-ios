@@ -22,6 +22,10 @@ public final class InputSession {
     }
     public var converter: Converter?
     public var conversionEnabled = true
+    /// 예사소리 키를 빠르게 두 번 누르면 쌍자음으로 친다.
+    public var doubleTapEnabled = false
+    /// 두벌식 키로 시작하는 한국어 낱말이 얼마나 흔한지. 같은 자음이 이어질 때 ‘학교’와 ‘오빠’를 가른다.
+    public var koreanWeight: ((_ prefix: String) -> Double)?
     /// 되돌린 적이 있어 다시 바꾸지 않는 단어(친 그대로의 글).
     public var exceptions: Set<String> = []
     public var onException: ((String) -> Void)?
@@ -88,7 +92,7 @@ public final class InputSession {
     private var press: PressState?
     private struct PressState {
         let expected: String
-        let units: [(keys: String, text: String)]
+        let units: [Unit]
         let syllable: Syllable
         let tainted: Bool
         let previous: InputLayout?
@@ -151,8 +155,16 @@ public final class InputSession {
         /// 문구를 넣은 것. 되돌릴 때 잘린 문맥을 받아 준다.
         var isPhrase = false
     }
+    /// 조합이 끝난 글자. `raw`는 두 번 눌러 만든 쌍자음을 누른 그대로 적은 키다.
+    private struct Unit {
+        let keys: String
+        let text: String
+        let raw: String
+        init(keys: String, text: String) { (self.keys, self.text, raw) = (keys, text, keys) }
+        init(_ syllable: Syllable) { (keys, text, raw) = (syllable.keys, syllable.text, syllable.raw) }
+    }
     private struct WordState {
-        let units: [(keys: String, text: String)]
+        let units: [Unit]
         let syllable: Syllable
         let tainted: Bool
         let previous: InputLayout?
@@ -162,7 +174,7 @@ public final class InputSession {
     private var rewriteUndo: RewriteUndo?
 
     /// 단어에서 조합이 끝난 글자들.
-    private var units: [(keys: String, text: String)] = []
+    private var units: [Unit] = []
     private var syllable = Syllable()
     /// 숫자·기호가 섞였거나 단어 중간부터 친 경우처럼 바꾸면 안 되는 단어.
     private var tainted = false
@@ -173,6 +185,10 @@ public final class InputSession {
     /// 최근에 만든 상태. 늦게 온 문맥을 알아보는 데 쓴다.
     private var recent: [String] = []
     private var lastKeyTime = -Double.infinity
+    private var lastTap: (key: Character, time: Double)?
+    /// 받침과 같은 자음을 빠르게 이어 쳐 다음 글자로 넘긴 앞 글자. 모음이 오면 쌍자음이었는지 정한다.
+    private var beforeDouble: Syllable?
+    private static let doubleTapWindow = 0.3
     /// 마지막 reset 뒤 비어 있지 않은 문맥을 준 적이 있는 칸인지.
     private var fieldReportsText = false
     private let now: () -> Double
@@ -202,6 +218,7 @@ public final class InputSession {
     public var context: String { expected }
     private var wordText: String { units.map(\.text).joined() + syllable.text }
     private var wordKeys: String { units.map(\.keys).joined() + syllable.keys }
+    private var rawKeys: String { units.map(\.raw).joined() + syllable.raw }
 
     // MARK: - 입력
 
@@ -213,17 +230,74 @@ public final class InputSession {
         switch layout {
         case .english:
             insert(String(key))
-            units.append((keys: autoCapitalized ? key.lowercased() : String(key), text: String(key)))
+            units.append(Unit(keys: autoCapitalized ? key.lowercased() : String(key), text: String(key)))
         case .korean:
             guard let jamo = Dubeolsik.normalize(key) else { return }
+            let waiting = beforeDouble
+            beforeDouble = nil
+            let fast = doubleTapEnabled && lastTap?.key == jamo && lastTap?.time == lastKeyTime
+                && now() - lastKeyTime <= Self.doubleTapWindow
             if !syllable.isEmpty { delete() }
-            if let finished = syllable.input(jamo) {
-                units.append((keys: finished.keys, text: finished.text))
-                insert(finished.text)
+            if Dubeolsik.vowels[jamo] != nil { resolveDouble(before: jamo, waiting: waiting) }
+            if fast, syllable.double(jamo) {
+                insert(syllable.text)
+            } else {
+                if let finished = syllable.input(jamo) {
+                    units.append(Unit(finished))
+                    insert(finished.text)
+                    if fast, Syllable.canDouble(jamo), finished.undoubled.jong.last == jamo { beforeDouble = finished }
+                }
+                insert(syllable.text)
             }
-            insert(syllable.text)
+            keyDone()
+            lastTap = (jamo, lastKeyTime)
+            return
         }
         keyDone()
+    }
+
+    /// 받침 자리에서 두 번 누른 자음 뒤에 모음이 왔다. 받침과 첫소리(학교)인지 쌍자음(오빠)인지 정한다.
+    /// 조합 중인 글자는 화면에서 이미 지운 상태다.
+    private func resolveDouble(before vowel: Character, waiting: Syllable?) {
+        // 누른 그대로 나눈 것(split)과 뒤의 둘을 쌍자음 첫소리로 묶은 것(tense).
+        let split: Syllable, consonant: Character
+        var open: Syllable
+        if syllable.doubledFinal {
+            split = syllable.undoubled
+            consonant = split.jong.last!
+            open = split
+            open.jong.removeLast()
+        } else if let waiting, let last = waiting.undoubled.jong.last, syllable.keys == String(last),
+                  units.last?.keys == waiting.keys {
+            split = waiting
+            consonant = last
+            // ‘색깔’처럼 세 번 이어지면 받침 하나를 남긴다.
+            open = waiting.undoubled
+            if !waiting.doubledFinal { open.jong.removeLast() }
+            units.removeLast()
+            delete()
+        } else {
+            return
+        }
+        var tense = Syllable(cho: consonant)
+        _ = tense.double(consonant)
+        let isTense = prefersTense(split: split.keys + String(consonant) + String(vowel),
+                                   tense: open.keys + tense.keys + String(vowel))
+        let finished = isTense ? open : split
+        units.append(Unit(finished))
+        insert(finished.text)
+        syllable = isTense ? tense : Syllable(cho: consonant)
+    }
+
+    /// 단어 처음부터 견주고, 모르는 말이면 앞을 한 글자씩 떼고 다시 본다. 그래도 모르면 누른 그대로 둔다.
+    private func prefersTense(split: String, tense: String) -> Bool {
+        guard let koreanWeight else { return false }
+        for start in 0...units.count {
+            let head = units[start...].map(\.keys).joined()
+            let (a, b) = (koreanWeight(head + split), koreanWeight(head + tense))
+            if a != b { return b > a }
+        }
+        return false
     }
 
     /// 숫자와 기호. 단어 경계 글자면 변환을 묻는다.
@@ -281,6 +355,7 @@ public final class InputSession {
         autoSpace = false
         if undo() { return }
         sync()
+        beforeDouble = nil
         if !syllable.isEmpty {
             delete()
             syllable.deleteLast()
@@ -706,7 +781,7 @@ public final class InputSession {
         if shortcutsEnabled, let long = shortcuts[word], long != word { return (long, false) }
         if conversionEnabled {
             if layout == .english, let korean = userWordKeys[wordKeys] { return (korean, true) }
-            if let converted = converter?(wordKeys, layout, previous), converted != word { return (converted, true) }
+            if let converted = converter?(rawKeys, layout, previous), converted != word { return (converted, true) }
         }
         if correctionEnabled, let correction, correction.word.text == word, correction.word.layout == layout,
            correction.replacement != word {
@@ -864,7 +939,7 @@ public final class InputSession {
 
     private func commit() {
         if !syllable.isEmpty {
-            units.append((keys: syllable.keys, text: syllable.text))
+            units.append(Unit(syllable))
             syllable = Syllable()
         }
     }

@@ -57,6 +57,17 @@ public final class Suggester: Sendable {
         english = try Lexicon("en", isKorean: false)
     }
 
+    /// 두벌식 키 `prefix`로 시작하는 한국어 낱말의 확률 합.
+    public func koreanWeight(prefix: String) -> Double {
+        let key = Array(prefix.utf8)
+        var i = korean.words.lowerBound(key), sum = 0.0
+        while i < korean.words.count, korean.words.hasPrefix(i, key) {
+            sum += exp(Lexicon.logP(korean.words.score(i)))
+            i += 1
+        }
+        return sum
+    }
+
     /// text: 화면에 보이는 현재 단어(조합 중 낱자 포함), keys: 두벌식 자리 QWERTY 글자,
     /// context: 현재 단어 앞의 글(이전 문장 포함). 다음 단어 예측에만 쓴다.
     public func suggestions(text: String, keys: String, layout: InputLayout, previousWord: String?,

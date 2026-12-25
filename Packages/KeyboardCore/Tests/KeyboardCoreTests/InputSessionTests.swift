@@ -268,3 +268,53 @@ func composes(keys: String, expected: String) {
     shift.release()
     #expect(shift.mode == .on)
 }
+
+@MainActor
+private func doubleTapRig() -> Rig {
+    let rig = Rig()
+    rig.session.doubleTapEnabled = true
+    // 오빠, 학교, 할까를 아는 사전.
+    rig.session.koreanWeight = { prefix in ["dhQk", "gkrry", "gkfRk", "torRkf"].contains { $0.hasPrefix(prefix) } ? 1 : 0 }
+    return rig
+}
+
+@MainActor
+@Test func doubleTapMakesTenseConsonants() {
+    for (keys, text) in [("qqkd", "빵"), ("wwk", "짜"), ("eekf", "딸"), ("rrnf", "꿀"), ("ttks", "싼"),
+                         ("dlttek", "있다"), ("dlttdj", "있어"), ("dktttm", "았스"), ("djqttj", "없서"),
+                         ("dhqqk", "오빠"), ("gkrry", "학교"), ("gkfrrk", "할까"), ("torrrkf", "색깔"), ("wkffk", "잘라"), ("dnfldhqqk", "우리오빠"),
+                         ("zz", "ㅋㅋ"), ("dkssud", "안녕")] {
+        let rig = doubleTapRig()
+        rig.type(keys)
+        #expect(rig.text == text, "\(keys)")
+    }
+}
+
+@MainActor
+@Test func slowOrDisabledTapsStaySeparate() {
+    let slow = doubleTapRig()
+    slow.type("q")
+    slow.time.now += 0.4
+    slow.type("q")
+    #expect(slow.text == "ㅂㅂ")
+    let off = Rig()
+    off.type("qq")
+    #expect(off.text == "ㅂㅂ")
+}
+
+@MainActor
+@Test func backspaceUndoesOneTap() {
+    let rig = doubleTapRig()
+    rig.type("qq<")
+    #expect(rig.text == "ㅂ")
+    rig.type("k dltt<")
+    #expect(rig.text == "바 잇")
+}
+
+@MainActor
+@Test func conversionSeesTheKeysAsTyped() {
+    let rig = doubleTapRig()
+    rig.session.converter = { keys, _, _ in keys == "letter" ? "letter" : nil }
+    rig.type("letter ")
+    #expect(rig.text == "letter ")
+}

@@ -76,7 +76,49 @@ struct Syllable {
     var jung: [Character] = []
     var jong: [Character] = []
 
+    /// 같은 키를 두 번 눌러 만든 쌍자음인지.
+    private(set) var doubledInitial = false
+    private(set) var doubledFinal = false
+
+    init(cho: Character? = nil, jung: [Character] = [], jong: [Character] = []) {
+        (self.cho, self.jung, self.jong) = (cho, jung, jong)
+    }
+
     var isEmpty: Bool { cho == nil && jung.isEmpty }
+    /// 두 번 누른 쌍자음을 누른 그대로 적은 키.
+    var raw: String {
+        func typed(_ key: Character, _ doubled: Bool) -> String {
+            doubled ? String(repeating: key.lowercased(), count: 2) : String(key)
+        }
+        return (cho.map { typed($0, doubledInitial) } ?? "") + String(jung) + jong.map { typed($0, doubledFinal) }.joined()
+    }
+
+    static func canDouble(_ key: Character) -> Bool { "qwert".contains(key) }
+
+    /// 방금 친 예사소리 `key`를 쌍자음으로 바꾼다. 바꿀 자리가 아니면 false.
+    mutating func double(_ key: Character) -> Bool {
+        let upper = Character(key.uppercased())
+        guard Self.canDouble(key), let tense = Dubeolsik.consonants[upper] else { return false }
+        if jung.isEmpty, cho == key {
+            cho = upper
+            doubledInitial = true
+            return true
+        }
+        guard jong == [key], Self.jongList.contains(tense) else { return false }
+        jong = [upper]
+        doubledFinal = true
+        return true
+    }
+
+    /// 두 번 누른 받침을 한 번 누른 것으로 돌린 글자.
+    var undoubled: Syllable {
+        var result = self
+        if doubledFinal {
+            result.jong = jong.map { Character($0.lowercased()) }
+            result.doubledFinal = false
+        }
+        return result
+    }
     var keys: String { String((cho.map { [$0] } ?? []) + jung + jong) }
 
     var text: String {
@@ -103,7 +145,8 @@ struct Syllable {
         if Dubeolsik.vowels[key] != nil {
             if let last = jong.last {
                 // 받침 이동: 각 + ㅏ → 가가
-                let finished = Syllable(cho: cho, jung: jung, jong: jong.dropLast())
+                var finished = self
+                finished.jong.removeLast()
                 self = Syllable(cho: last, jung: [key])
                 return finished
             }
@@ -137,8 +180,12 @@ struct Syllable {
 
     /// 낱자 하나를 지운다.
     mutating func deleteLast() {
-        if !jong.isEmpty { jong.removeLast() }
+        if doubledFinal { self = undoubled }
+        else if !jong.isEmpty { jong.removeLast() }
         else if !jung.isEmpty { jung.removeLast() }
-        else { cho = nil }
+        else if doubledInitial {
+            cho = cho.map { Character($0.lowercased()) }
+            doubledInitial = false
+        } else { cho = nil }
     }
 }
