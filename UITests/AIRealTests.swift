@@ -110,6 +110,18 @@ final class AIRealTests: XCTestCase {
         deleteFakeKey()
     }
 
+    /// ‘키 확인’은 입력한 키를 저장하지 않고 확인만 한다.
+    func testCheckButtonDoesNotSave() throws {
+        try enterFakeKey(stub: "valid", then: "checkOpenRouterKey")
+        XCTAssertTrue(app.staticTexts["openRouterInputValid"].waitForExistence(timeout: 5))
+        XCTAssertFalse(savedStatus.exists)
+        screenshot("ai-key-check")
+        let key = app.descendants(matching: .any)["openRouterKey"].firstMatch
+        key.tap()
+        key.typeText("x")
+        XCTAssertFalse(app.staticTexts["openRouterInputValid"].exists, "키를 고치면 앞 결과를 지워야 합니다")
+    }
+
     /// OpenRouter가 거절한 키는 저장하지 않고 입력한 글도 남긴다.
     func testInvalidKeyIsNotSaved() throws {
         try enterFakeKey(stub: "invalid")
@@ -131,7 +143,7 @@ final class AIRealTests: XCTestCase {
     }
 
     /// 이미 저장된 키가 있으면 건드리지 않는다.
-    private func enterFakeKey(stub: String) throws {
+    private func enterFakeKey(stub: String, then button: String = "saveOpenRouterKey") throws {
         app.terminate()
         app.launchArguments = ["-keyStub", stub]
         app.launch()
@@ -142,7 +154,8 @@ final class AIRealTests: XCTestCase {
         let key = app.descendants(matching: .any)["openRouterKey"].firstMatch
         key.tap()
         key.typeText("test-not-a-real-key")
-        app.buttons["saveOpenRouterKey"].tap()
+        XCTAssertTrue(app.buttons["checkOpenRouterKey"].exists)
+        app.buttons[button].tap()
     }
 
     private func deleteFakeKey() {

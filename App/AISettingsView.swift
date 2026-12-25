@@ -14,6 +14,8 @@ struct AISettingsView: View {
     @State private var checkingKey = false
     /// 이 화면을 연 뒤 확인한 결과. 저장하지 않는다.
     @State private var keyCheck: KeyCheck?
+    /// `keyCheck`가 저장한 키가 아니라 입력 칸에 있는 키의 결과인지.
+    @State private var checkedInput = false
 
     private enum KeyCheck: Equatable {
         case valid
@@ -55,10 +57,19 @@ struct AISettingsView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .disabled(checkingKey)
+                    .onChange(of: keyInput) {
+                        // 고친 키에 앞 결과가 남아 보이지 않게 한다.
+                        if checkedInput { checkedInput = false; keyCheck = nil }
+                    }
                 if hasKey {
-                    Text(keyCheck == .valid ? "저장됨 · 유효한 키예요" : "저장됨")
+                    Text(keyCheck == .valid && !checkedInput ? "저장됨 · 유효한 키예요" : "저장됨")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("openRouterKeyStatus")
+                }
+                if keyCheck == .valid, checkedInput {
+                    Text("입력한 키는 유효한 키예요. 아직 저장하지 않았습니다.")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("openRouterInputValid")
                 }
                 if case .unknown(let reason) = keyCheck {
                     Text("키가 맞는지는 확인하지 못했어요. \(reason)")
@@ -76,13 +87,13 @@ struct AISettingsView: View {
                         Text("키를 확인하는 중…").foregroundStyle(.secondary)
                     }
                 }
+                Button("키 확인", action: checkKey)
+                    .disabled(checkingKey || (!hasKey && trimmedInput.isEmpty))
+                    .accessibilityIdentifier("checkOpenRouterKey")
                 Button("확인하고 저장", action: saveKey)
                     .disabled(checkingKey)
                     .accessibilityIdentifier("saveOpenRouterKey")
                 if hasKey {
-                    Button("저장한 키 확인", action: checkSavedKey)
-                        .disabled(checkingKey)
-                        .accessibilityIdentifier("checkOpenRouterKey")
                     Button("삭제", role: .destructive, action: deleteKey)
                         .disabled(checkingKey)
                         .accessibilityIdentifier("deleteOpenRouterKey")
@@ -106,14 +117,17 @@ struct AISettingsView: View {
         .onAppear { hasKey = KeychainStore.readOpenRouterKey() != nil }
     }
 
+    private var trimmedInput: String { keyInput.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private func saveKey() {
-        let key = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = trimmedInput
         guard !key.isEmpty else {
             keyError = "API 키를 입력해 주세요."
             return
         }
         check(key) { result in
             if KeychainStore.saveOpenRouterKey(key) == errSecSuccess {
+                checkedInput = false
                 keyInput = ""
                 hasKey = true
                 keyCheck = result
@@ -123,12 +137,17 @@ struct AISettingsView: View {
         }
     }
 
-    private func checkSavedKey() {
-        guard let key = KeychainStore.readOpenRouterKey() else {
+    /// 입력한 키가 있으면 저장하지 않고 그 키를, 없으면 저장한 키를 확인한다.
+    private func checkKey() {
+        let input = trimmedInput
+        guard let key = input.isEmpty ? KeychainStore.readOpenRouterKey() : input else {
             keyError = "저장한 키를 읽지 못했어요. 다시 입력해 주세요."
             return
         }
-        check(key) { keyCheck = $0 }
+        check(key) { result in
+            checkedInput = !input.isEmpty
+            keyCheck = result
+        }
     }
 
     /// OpenRouter가 틀렸다고 한 키면 오류만 보이고 `done`을 부르지 않는다. 저장한 키는 그대로 둔다.
