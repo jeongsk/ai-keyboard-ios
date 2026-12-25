@@ -9,8 +9,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     # 앱과 키보드 확장이 함께 쓰는 버전. 여기서만 고친다(규칙: CLAUDE.md).
-    MARKETING_VERSION: "1.3.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "7"
 packages:
   KeyboardCore:
     path: Packages/KeyboardCore
@@ -24,7 +24,11 @@ targets:
   AIKeyboard:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # 앱의 ‘업데이트 내역’이 읽는다.
+      - path: CHANGELOG.md
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard
@@ -97,6 +101,7 @@ targets:
       - path: UITests/Unit
       - path: Keyboard/KeyboardView.swift
       - path: App/KeyboardTheme.swift
+      - path: App/Changelog.swift
       - path: Keyboard/ThemeBackground.swift
       - path: Keyboard/LanguageMenu.swift
       - path: Keyboard/QuickSettingsPanel.swift

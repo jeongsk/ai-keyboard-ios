@@ -74,11 +74,10 @@ struct ContentView: View {
 
     /// 예: 버전 1.1.0 (2)
     private static var versionText: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "버전 \(version) (\(build))"
     }
+    private static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
 
     var body: some View {
         NavigationStack {
@@ -159,10 +158,14 @@ struct ContentView: View {
                     Text("자동 변환을 되돌린 단어입니다. 다시 바꾸지 않습니다. 왼쪽으로 밀어 지웁니다.")
                 }
                 Section {
-                } footer: {
-                    Text(Self.versionText)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("appVersion")
+                    NavigationLink {
+                        ChangelogView(version: Self.version, versionText: Self.versionText)
+                    } label: {
+                        LabeledContent("업데이트 내역") {
+                            Text(Self.versionText).accessibilityIdentifier("appVersion")
+                        }
+                    }
+                    .accessibilityIdentifier("changelog")
                 }
             }
             .navigationTitle("AI 키보드")
