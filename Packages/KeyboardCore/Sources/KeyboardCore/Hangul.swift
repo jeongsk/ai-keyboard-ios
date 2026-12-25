@@ -76,8 +76,9 @@ struct Syllable {
     var jung: [Character] = []
     var jong: [Character] = []
 
-    /// 같은 키를 두 번 눌러 만든 쌍자음인지.
+    /// 같은 키를 두 번 눌러 만든 쌍자음이나 ㅒ·ㅖ인지.
     private(set) var doubledInitial = false
+    private(set) var doubledVowel = false
     private(set) var doubledFinal = false
 
     init(cho: Character? = nil, jung: [Character] = [], jong: [Character] = []) {
@@ -85,19 +86,25 @@ struct Syllable {
     }
 
     var isEmpty: Bool { cho == nil && jung.isEmpty }
-    /// 두 번 누른 쌍자음을 누른 그대로 적은 키.
+    /// 두 번 누른 쌍자음과 ㅒ·ㅖ를 누른 그대로 적은 키.
     var raw: String {
         func typed(_ key: Character, _ doubled: Bool) -> String {
             doubled ? String(repeating: key.lowercased(), count: 2) : String(key)
         }
-        return (cho.map { typed($0, doubledInitial) } ?? "") + String(jung) + jong.map { typed($0, doubledFinal) }.joined()
+        return (cho.map { typed($0, doubledInitial) } ?? "") + jung.map { typed($0, doubledVowel) }.joined() + jong.map { typed($0, doubledFinal) }.joined()
     }
 
     static func canDouble(_ key: Character) -> Bool { "qwert".contains(key) }
 
-    /// 방금 친 예사소리 `key`를 쌍자음으로 바꾼다. 바꿀 자리가 아니면 false.
+    /// 방금 친 `key`를 예사소리면 쌍자음으로, ㅐ·ㅔ면 ㅒ·ㅖ로 바꾼다. 바꿀 자리가 아니면 false.
     mutating func double(_ key: Character) -> Bool {
         let upper = Character(key.uppercased())
+        if "op".contains(key) {
+            guard jung == [key], jong.isEmpty else { return false }
+            jung = [upper]
+            doubledVowel = true
+            return true
+        }
         guard Self.canDouble(key), let tense = Dubeolsik.consonants[upper] else { return false }
         if jung.isEmpty, cho == key {
             cho = upper
@@ -182,7 +189,10 @@ struct Syllable {
     mutating func deleteLast() {
         if doubledFinal { self = undoubled }
         else if !jong.isEmpty { jong.removeLast() }
-        else if !jung.isEmpty { jung.removeLast() }
+        else if doubledVowel {
+            jung = jung.map { Character($0.lowercased()) }
+            doubledVowel = false
+        } else if !jung.isEmpty { jung.removeLast() }
         else if doubledInitial {
             cho = cho.map { Character($0.lowercased()) }
             doubledInitial = false

@@ -22,7 +22,7 @@ public final class InputSession {
     }
     public var converter: Converter?
     public var conversionEnabled = true
-    /// 예사소리 키를 빠르게 두 번 누르면 쌍자음으로 친다.
+    /// 예사소리 키를 빠르게 두 번 누르면 쌍자음, ㅐ·ㅔ는 ㅒ·ㅖ로 친다.
     public var doubleTapEnabled = false
     /// 두벌식 키로 시작하는 한국어 낱말이 얼마나 흔한지. 같은 자음이 이어질 때 ‘학교’와 ‘오빠’를 가른다.
     public var koreanWeight: ((_ prefix: String) -> Double)?
@@ -155,7 +155,7 @@ public final class InputSession {
         /// 문구를 넣은 것. 되돌릴 때 잘린 문맥을 받아 준다.
         var isPhrase = false
     }
-    /// 조합이 끝난 글자. `raw`는 두 번 눌러 만든 쌍자음을 누른 그대로 적은 키다.
+    /// 조합이 끝난 글자. `raw`는 두 번 눌러 만든 쌍자음과 ㅒ·ㅖ를 누른 그대로 적은 키다.
     private struct Unit {
         let keys: String
         let text: String

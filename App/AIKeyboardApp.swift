@@ -118,10 +118,10 @@ struct ContentView: View {
                     Text("글자 키를 길게 누르면 윗줄은 숫자, 나머지 줄은 기호가 됩니다. 예: ㄱ은 4, ㅊ은 ?, ㅍ은 !. 숫자나 기호가 뜬 뒤 다른 키로 밀면 그 키의 글자가 들어갑니다.")
                 }
                 Section {
-                    Toggle("두 번 눌러 쌍자음", isOn: $doubleTap)
+                    Toggle("두 번 눌러 쌍자음·ㅒ·ㅖ", isOn: $doubleTap)
                         .accessibilityIdentifier("doubleTap")
                 } footer: {
-                    Text("ㅂ, ㅈ, ㄷ, ㄱ, ㅅ을 빠르게 두 번 누르면 ㅃ, ㅉ, ㄸ, ㄲ, ㅆ이 됩니다. ‘학교’처럼 같은 자음이 이어지는 말은 단어 사전으로 가려 그대로 둡니다. 잘못 바뀌면 조금 천천히 눌러 주세요.")
+                    Text("ㅂ, ㅈ, ㄷ, ㄱ, ㅅ을 빠르게 두 번 누르면 ㅃ, ㅉ, ㄸ, ㄲ, ㅆ이 되고, ㅐ와 ㅔ는 ㅒ와 ㅖ가 됩니다. ‘학교’처럼 같은 자음이 이어지는 말은 단어 사전으로 가려 그대로 둡니다. 잘못 바뀌면 조금 천천히 눌러 주세요.")
                 }
                 Section {
                     Toggle("슬라이드 입력", isOn: $slideTyping)

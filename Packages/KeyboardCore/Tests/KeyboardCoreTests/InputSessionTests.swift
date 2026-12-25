@@ -291,6 +291,25 @@ private func doubleTapRig() -> Rig {
 }
 
 @MainActor
+@Test func doubleTapMakesYVowels() {
+    for (keys, text) in [("doorl", "얘기"), ("dppQmek", "예쁘다"), ("tprpp", "세계"), ("rPghlr", "계획"), ("wjrltlrpp", "저기시계"),
+                         ("oo", "ㅒ"), ("pp", "ㅖ"), ("eoo", "댸"), ("ehoo", "돼ㅐ"), ("dnpp", "웨ㅔ"), ("sppp", "녜ㅔ"),
+                         ("rrpp", "꼐"), ("skk", "나ㅏ")] {
+        let rig = doubleTapRig()
+        rig.type(keys)
+        #expect(rig.text == text, "\(keys)")
+    }
+    let slow = doubleTapRig()
+    slow.type("sp")
+    slow.time.now += 0.4
+    slow.type("p")
+    #expect(slow.text == "네ㅔ")
+    let off = Rig()
+    off.type("dpp")
+    #expect(off.text == "에ㅔ")
+}
+
+@MainActor
 @Test func slowOrDisabledTapsStaySeparate() {
     let slow = doubleTapRig()
     slow.type("q")
@@ -309,12 +328,16 @@ private func doubleTapRig() -> Rig {
     #expect(rig.text == "ㅂ")
     rig.type("k dltt<")
     #expect(rig.text == "바 잇")
+    rig.type(" dpp<")
+    #expect(rig.text == "바 잇 에")
+    rig.type("<")
+    #expect(rig.text == "바 잇 ㅇ")
 }
 
 @MainActor
 @Test func conversionSeesTheKeysAsTyped() {
     let rig = doubleTapRig()
-    rig.session.converter = { keys, _, _ in keys == "letter" ? "letter" : nil }
-    rig.type("letter ")
-    #expect(rig.text == "letter ")
+    rig.session.converter = { keys, _, _ in ["letter", "book", "happy"].contains(keys) ? keys : nil }
+    rig.type("letter book happy ")
+    #expect(rig.text == "letter book happy ")
 }

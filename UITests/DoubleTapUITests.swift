@@ -46,6 +46,20 @@ final class DoubleTapUITests: XCTestCase {
         XCTAssertEqual(value, "빵 오빠 학교")
     }
 
+    func testDoubleTapMakesYVowels() {
+        start(on: true)
+        app.keys["d"].tap()
+        app.keys["o"].doubleTap()
+        for key in "rl" { app.keys[String(key)].tap() }
+        XCTAssertEqual(value, "얘기")
+        app.keys["space"].tap()
+        for key in "tpr" { app.keys[String(key)].tap() }
+        app.keys["p"].doubleTap()
+        XCTAssertEqual(value, "얘기 세계")
+        app.keys["space"].tap()
+        XCTAssertEqual(value, "얘기 세계 ")
+    }
+
     func testOffByDefault() {
         start(on: false)
         app.keys["q"].doubleTap()
