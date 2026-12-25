@@ -148,6 +148,8 @@ public final class InputSession {
         let prefix: String
         /// 바꾸기 전 치던 단어 상태. 되돌릴 때 자판이 같으면 복원한다.
         let word: WordState?
+        /// 문구를 넣은 것. 되돌릴 때 잘린 문맥을 받아 준다.
+        var isPhrase = false
     }
     private struct WordState {
         let units: [(keys: String, text: String)]
@@ -407,7 +409,8 @@ public final class InputSession {
     }
 
     /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다. 선택은 검증된 뒤 커서가 끝에 있을 때만 지운다.
-    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?, verified: Bool = false) -> Bool {
+    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?, verified: Bool = false,
+                        isPhrase: Bool = false) -> Bool {
         let actual = client.contextBefore ?? ""
         let base: String
         let deleteCount: Int
@@ -424,7 +427,8 @@ public final class InputSession {
         }
         let inserted = target.leading + result + target.trailing
         let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base,
-                               word: target.isSelection ? nil : savedWord(source: target.source))
+                               word: target.isSelection ? nil : savedWord(source: target.source),
+                               isPhrase: isPhrase)
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
         rewriteUndo = undo
         lastTyped = nil
@@ -438,6 +442,23 @@ public final class InputSession {
         return true
     }
 
+    // MARK: - 자주 쓰는 문구
+
+    /// 커서 자리에 문구를 그대로 넣는다. 치던 단어는 바꾸지도 배우지도 않는다. 되돌리기는 `undoRewrite`.
+    public func insertPhrase(_ text: String) {
+        guard !text.isEmpty else { return }
+        prepareForKey()
+        let actual = client.contextBefore ?? ""
+        let undo = RewriteUndo(source: "", inserted: text, prefix: limited(actual), word: wordState,
+                               isPhrase: true)
+        applyRewrite(delete: 0, insert: text, result: actual + text, before: actual)
+        rewriteUndo = undo
+        // 다음 단어가 문구의 단어와 짝이 되지 않게 잊는다.
+        lastTyped = nil
+        clearWord()
+        correction = nil
+    }
+
     /// 마지막 rewrite를 되돌릴 수 있는지.
     public var canUndoRewrite: Bool {
         guard let undo = rewriteUndo,
@@ -446,11 +467,15 @@ public final class InputSession {
     }
 
     /// 마지막 rewrite를 원래 글로 되돌린다. 선택은 다시 만들지 않는다.
+    /// `verifiedBefore`는 커서를 뺐다 되돌리기 전에 `canUndoRewrite`였는지. 커서를 옮기면 마지막 문단만
+    /// 주는 칸이 있어, 문구는 그때 확인했고 지금 문맥이 그 글의 끝부분이면 되돌린다.
     @discardableResult
-    public func undoRewrite() -> Bool {
+    public func undoRewrite(verifiedBefore: Bool = false) -> Bool {
         guard let undo = rewriteUndo,
               let actual = client.contextBefore, !actual.isEmpty,
-              undoBase(undo, actual: actual) != nil else { return false }
+              undoBase(undo, actual: actual) != nil
+                || (verifiedBefore && undo.isPhrase && (undo.prefix + undo.inserted).hasSuffix(actual))
+        else { return false }
         applyRewrite(delete: undo.inserted.count, insert: undo.source,
                      result: undo.prefix + undo.source, before: actual)
         rewriteUndo = nil
@@ -476,15 +501,19 @@ public final class InputSession {
             let base = limited(String(actual.dropLast(undo.inserted.count)))
             return base == undo.prefix ? base : nil
         }
-        return undo.inserted.hasSuffix(actual) && undo.prefix.isEmpty ? "" : nil
+        // 문구는 보이는 끝부분만 같아서는 되돌리지 않는다. 문구 안으로 커서를 옮기면 남의 글자를 지운다.
+        return !undo.isPhrase && undo.inserted.hasSuffix(actual) && undo.prefix.isEmpty ? "" : nil
     }
 
     /// 바꾸기 직전 단어 상태. 원문이 치던 단어로 끝나지 않으면 복원하지 않는다.
     private func savedWord(source: String) -> WordState? {
         let word = wordText
         if !word.isEmpty, !source.hasSuffix(word) { return nil }
-        return WordState(units: units, syllable: syllable, tainted: tainted,
-                         previous: previous, layout: layout)
+        return wordState
+    }
+
+    private var wordState: WordState {
+        WordState(units: units, syllable: syllable, tainted: tainted, previous: previous, layout: layout)
     }
 
     // MARK: - 추천
@@ -776,7 +805,7 @@ public final class InputSession {
         if count > 0 {
             for _ in 0..<count { client.deleteBackward() }
         }
-        client.insertText(text)
+        if !text.isEmpty { client.insertText(text) }
         let after = limited(result)
         let prior = limited(before)
         expected = after

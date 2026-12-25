@@ -2,11 +2,12 @@ import UIKit
 
 /// 한/영 키를 길게 누르면 뜨는 메뉴의 항목.
 enum KeyboardMenuItem: CaseIterable {
-    case emoji, settings
+    case emoji, phrases, settings
 
     var title: String {
         switch self {
         case .emoji: "이모지"
+        case .phrases: "문구"
         case .settings: "설정"
         }
     }
@@ -14,6 +15,7 @@ enum KeyboardMenuItem: CaseIterable {
     fileprivate var symbol: String {
         switch self {
         case .emoji: "face.smiling"
+        case .phrases: "text.quote"
         case .settings: "gearshape"
         }
     }
@@ -21,6 +23,7 @@ enum KeyboardMenuItem: CaseIterable {
     fileprivate var identifier: String {
         switch self {
         case .emoji: "menu-emoji"
+        case .phrases: "menu-phrases"
         case .settings: "menu-settings"
         }
     }

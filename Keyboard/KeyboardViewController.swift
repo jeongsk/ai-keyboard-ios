@@ -40,6 +40,8 @@ final class KeyboardViewController: UIInputViewController {
     /// 방금 넣은 슬라이드 단어와 다른 후보.
     private var slideWords: [String] = []
     private var slideFailed = false
+    /// 선택한 글을 문구로 바꾸지 못했다. 다음 키를 칠 때까지 알린다.
+    private var phraseFailed = false
     /// 방금 바꾼 것을 되돌리는 칸을 보여 주는 동안.
     private var showsUndo = false
     private var lineArmed = false
@@ -131,6 +133,7 @@ final class KeyboardViewController: UIInputViewController {
         fieldType = nil
         session.reset()
         slideFailed = false
+        phraseFailed = false
         // 앱에서 고친 사전은 다음에 뜰 때 반영한다.
         userDictionary = SharedSettings.userStore.dictionary
         learned = SharedSettings.learning ? SharedSettings.userStore.learned : [:]
@@ -215,6 +218,7 @@ final class KeyboardViewController: UIInputViewController {
         if type != fieldType || identifier != documentID {
             fieldType = type
             documentID = identifier
+            phraseFailed = false
             cancelAI()
             keyboard.ai = .hidden
             keyboard.cover = nil
@@ -295,6 +299,7 @@ final class KeyboardViewController: UIInputViewController {
             keyboard.ai = .button
         }
         slideFailed = false
+        phraseFailed = false
         var state = keyboard.state
         var converts = false
         switch action {
@@ -432,6 +437,7 @@ final class KeyboardViewController: UIInputViewController {
         dismissAI()
         switch item {
         case .emoji: openEmoji()
+        case .phrases: openPhrases()
         case .settings: openQuickSettings()
         }
     }
@@ -479,6 +485,65 @@ final class KeyboardViewController: UIInputViewController {
         panel.onClearRecent = { UserDefaults.standard.removeObject(forKey: Self.recentEmojiKey) }
         panel.onClose = { [unowned self] in keyboard.cover = nil }
         keyboard.cover = panel
+    }
+
+    // MARK: - 자주 쓰는 문구
+
+    /// 앱에서 고친 것이 바로 보이게 열 때마다 읽는다.
+    private func openPhrases() {
+        let content: PhrasePanel.Content
+        do {
+            content = .phrases(try SharedSettings.phraseStore.load())
+        } catch {
+            content = .unreadable
+        }
+        let panel = PhrasePanel(content: content, returnTitle: keyboard.state.korean ? "한글" : "ABC")
+        panel.onTouch = { [unowned self] in
+            UIDevice.current.playInputClick()
+            tapHaptic()
+        }
+        panel.onPick = { [unowned self] text in
+            keyboard.cover = nil
+            insertPhrase(text)
+        }
+        panel.onClose = { [unowned self] in keyboard.cover = nil }
+        keyboard.cover = panel
+    }
+
+    private func insertPhrase(_ text: String) {
+        guard !settling else { return }
+        slideFailed = false
+        phraseFailed = false
+        showsUndo = false
+        guard let selection = textDocumentProxy.selectedText, !selection.isEmpty else {
+            session.insertPhrase(text)
+            finishPhrase()
+            return
+        }
+        // 선택한 글은 긴 글에서 잘려 올 수 있어 AI '바꾸기'처럼 확인한 뒤에만 바꾼다. 앞뒤 공백은 붙이지 않는다.
+        let target = InputSession.RewriteTarget(text: selection, leading: "", trailing: "",
+                                                isSelection: true, source: selection)
+        let document = documentID
+        Task { [weak self] in
+            guard let self else { return }
+            let stepped = await self.settleCaret()
+            guard document == self.documentID else { return }
+            let settled = self.textDocumentProxy.documentContextBeforeInput
+            if !target.isVerified(steppedBefore: stepped.before, steppedAfter: stepped.after, settledBefore: settled)
+                || !self.session.rewrite(target, with: text, selection: self.textDocumentProxy.selectedText,
+                                         verified: true, isPhrase: true) {
+                self.phraseFailed = true
+                self.session.textDidChange()
+            }
+            self.finishPhrase()
+        }
+    }
+
+    private func finishPhrase() {
+        candidates = []
+        requested = nil
+        suggestionTask?.cancel()
+        update()
     }
 
     // MARK: - 추천 줄
@@ -542,16 +607,21 @@ final class KeyboardViewController: UIInputViewController {
         // 줄 지우기의 안내와 되돌리기는 추천을 끄는 칸에서도 보인다.
         let lineItem: BarItem? = lineArmed ? BarItem(text: "놓으면 한 줄 지우기", style: .message)
             : session.deletedLine != nil && !hasSelection ? BarItem(text: "되돌리기", style: .undo) : nil
+        let rewriteItem: BarItem? = canUndoRewrite ? BarItem(text: "되돌리기", style: .undo) : nil
+        let failure: BarItem? = phraseFailed ? BarItem(text: "선택한 글을 못 읽어 넣지 않았어요", style: .message) : nil
+        // 주소·이메일·숫자 칸에는 문구와 줄 지우기의 안내만 보인다.
         if isPlainField {
-            barItems = [lineItem]
-            keyboard.showBar(lineItem.map { [$0] })
+            let item = lineArmed ? lineItem : failure ?? rewriteItem ?? lineItem
+            barItems = [item]
+            keyboard.showBar(item.map { [$0] })
             return
         }
-        let rewriteItem: BarItem? = canUndoRewrite ? BarItem(text: "되돌리기", style: .undo) : nil
         let shown = session.suggestionsEnabled ? candidates : []
         // 우선순위: 한 줄 지우기 안내 > AI 되돌리기 > 줄 지우기 되돌리기 > 변환 되돌리기.
         if let lineItem, lineItem.style == .message {
             items = [lineItem]
+        } else if let failure {
+            items = [failure]
         } else if slideFailed {
             items = [BarItem(text: "단어를 찾지 못했어요", style: .message)]
         } else if let word = session.slideWord {
@@ -589,10 +659,11 @@ final class KeyboardViewController: UIInputViewController {
                 // 커서를 옮긴 뒤 돌아온 문맥으로 되돌릴 수 있을 때만 되돌린다.
                 Task { [weak self] in
                     guard let self else { return }
+                    // 문구는 커서를 옮기면 마지막 문단만 주는 칸이 있어 옮기기 전의 확인을 함께 넘긴다.
+                    let verified = self.session.canUndoRewrite
                     await self.settleCaret()
-                    if (self.textDocumentProxy.selectedText ?? "").isEmpty, self.session.canUndoRewrite {
-                        self.session.undoRewrite()
-                    } else {
+                    if !(self.textDocumentProxy.selectedText ?? "").isEmpty
+                        || !self.session.undoRewrite(verifiedBefore: verified) {
                         self.session.textDidChange()
                     }
                     self.candidates = []

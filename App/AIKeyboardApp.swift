@@ -17,7 +17,10 @@ struct AIKeyboardApp: App {
             }
             SharedSettings.userStore.save(UserDictionary())
             SharedSettings.userStore.removeAllLearned()
+            SharedSettings.phraseStore.removeAll()
         }
+        // 시험용: 깨진 문구 파일을 만든다.
+        if arguments.contains("-damagedPhrases") { SharedSettings.phraseStore.writeDamaged() }
         SharedSettings.applyThemeArguments(arguments)
         // 시험용 AI 결과. "-aiStub" 바로 뒤 값을 쓴다.
         if let index = arguments.firstIndex(of: "-aiStub"), index + 1 < arguments.count {
@@ -118,6 +121,8 @@ struct ContentView: View {
                         .accessibilityIdentifier("themeSettings")
                     NavigationLink("사용자 사전") { UserDictionaryView() }
                         .accessibilityIdentifier("userDictionary")
+                    NavigationLink("자주 쓰는 문구") { PhrasesView() }
+                        .accessibilityIdentifier("phrases")
                     NavigationLink("AI") { AISettingsView() }
                         .accessibilityIdentifier("aiSettings")
                 }

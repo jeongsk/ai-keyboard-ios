@@ -127,4 +127,9 @@ enum SharedSettings {
             ?? URL.documentsDirectory
         return UserStore(directory: directory) { learning }
     }
+
+    /// 공유 폴더가 없으면 Documents로 대신하지 않고 읽지 못한 것으로 둔다.
+    static var phraseStore: PhraseStore {
+        PhraseStore(directory: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group))
+    }
 }

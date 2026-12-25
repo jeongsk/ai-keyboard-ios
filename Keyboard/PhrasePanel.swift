@@ -1,0 +1,118 @@
+import KeyboardCore
+import UIKit
+
+/// 자판 자리를 덮는 문구 판. 목록은 밖에서 받는다.
+final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
+    enum Content {
+        case phrases([Phrase])
+        case unreadable
+    }
+
+    var onPick: ((String) -> Void)?
+    /// 버튼을 누르는 순간(소리·진동).
+    var onTouch: (() -> Void)?
+    var onClose: (() -> Void)?
+
+    private let phrases: [Phrase]
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let messageLabel = UILabel()
+    private let backButton = UIButton(type: .system)
+    /// 연달아 눌러도 한 번만 넣는다.
+    private var picked = false
+    private static let barHeight: CGFloat = 44
+
+    init(content: Content, returnTitle: String) {
+        let message: (text: String, identifier: String)?
+        switch content {
+        case .phrases(let list):
+            phrases = list
+            message = list.isEmpty ? ("앱의 ‘자주 쓰는 문구’에서 추가하세요", "phrase-empty") : nil
+        case .unreadable:
+            phrases = []
+            message = ("문구를 읽지 못했어요. AI 키보드 앱에서 확인해 주세요.", "phrase-unreadable")
+        }
+        super.init(frame: .zero)
+
+        if let message {
+            messageLabel.text = message.text
+            messageLabel.font = .preferredFont(forTextStyle: .subheadline)
+            messageLabel.adjustsFontForContentSizeCategory = true
+            messageLabel.adjustsFontSizeToFitWidth = true
+            messageLabel.textColor = .themeText
+            messageLabel.textAlignment = .center
+            messageLabel.numberOfLines = 0
+            messageLabel.accessibilityIdentifier = message.identifier
+            addSubview(messageLabel)
+        } else {
+            table.backgroundColor = .clear
+            table.separatorColor = .themeSeparator
+            table.contentInsetAdjustmentBehavior = .never
+            // 가장자리 흐림 효과가 첫 줄을 뭉개고 키보드의 둥근 모서리를 덮는다.
+            table.topEdgeEffect.isHidden = true
+            table.bottomEdgeEffect.isHidden = true
+            table.dataSource = self
+            table.delegate = self
+            table.accessibilityIdentifier = "phrase-list"
+            addSubview(table)
+        }
+
+        backButton.setTitle(returnTitle, for: .normal)
+        backButton.titleLabel?.font = .systemFont(ofSize: 15)
+        backButton.tintColor = .themeText
+        backButton.accessibilityIdentifier = "phrase-back"
+        backButton.accessibilityLabel = "문자"
+        backButton.addAction(UIAction { [unowned self] _ in
+            onTouch?()
+            onClose?()
+        }, for: .touchUpInside)
+        addSubview(backButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let top = bounds.height - Self.barHeight
+        table.frame = CGRect(x: 0, y: 4, width: bounds.width, height: max(0, top - 4))
+        messageLabel.frame = CGRect(x: 16, y: 4, width: max(0, bounds.width - 32), height: max(0, top - 4))
+        backButton.frame = CGRect(x: 0, y: top, width: 52, height: Self.barHeight)
+    }
+
+    // MARK: - 목록
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { phrases.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let phrase = phrases[indexPath.row]
+        let cell = UITableViewCell()
+        let titled = phrase.title.contains { !$0.isWhitespace }
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = titled ? phrase.title : phrase.firstLine
+        content.secondaryText = titled ? phrase.firstLine : nil
+        content.textProperties.font = .preferredFont(forTextStyle: titled ? .headline : .body)
+        content.textProperties.color = .themeText
+        content.textProperties.numberOfLines = 1
+        content.textProperties.lineBreakMode = .byTruncatingTail
+        content.secondaryTextProperties.font = .preferredFont(forTextStyle: .subheadline)
+        content.secondaryTextProperties.color = .barTextHighlighted
+        content.secondaryTextProperties.numberOfLines = 1
+        content.secondaryTextProperties.lineBreakMode = .byTruncatingTail
+        cell.contentConfiguration = content
+        cell.backgroundColor = .clear
+        let selected = UIView()
+        selected.backgroundColor = .pressedKey
+        cell.selectedBackgroundView = selected
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = titled ? "\(phrase.title), \(phrase.firstLine)" : phrase.firstLine
+        cell.accessibilityTraits = .button
+        cell.accessibilityIdentifier = "phrase-\(indexPath.row)"
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard !picked else { return }
+        picked = true
+        onTouch?()
+        onPick?(phrases[indexPath.row].text)
+    }
+}

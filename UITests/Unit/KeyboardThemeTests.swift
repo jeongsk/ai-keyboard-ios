@@ -31,6 +31,9 @@ final class KeyboardThemeTests: XCTestCase {
         ("빠른 설정 꺼짐 표시", \.secondaryText, [\.key]),
         ("빠른 설정 켜짐 표시", \.accent, [\.key]),
         ("검색 키와 바꾸기", \.accentText, [\.accent]),
+        ("문구 둘째 줄", \.barTextHighlighted, []),
+        ("눌린 문구", \.text, [\.pressedKey]),
+        ("눌린 문구 둘째 줄", \.barTextHighlighted, [\.pressedKey]),
     ]
 
     /// 순정은 지금 모양을 그대로 두기로 해서 iOS 색의 대비가 4.5에 못 미치는 쌍이 남는다.

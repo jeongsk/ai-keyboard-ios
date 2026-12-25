@@ -55,7 +55,9 @@ final class ThemePickerUITests: XCTestCase {
         add(attachment)
         app.navigationBars.buttons.firstMatch.tap()
         let field = element("sample")
-        for _ in 0..<8 where !field.isHittable { app.swipeDown(velocity: .slow) }
+        // 칸이 위 막대 밑에 걸치면 눌러도 포커스가 가지 않고 맨 위로 올라가기만 한다.
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<8 where !field.isHittable || field.frame.minY < bar.frame.maxY { app.swipeDown(velocity: .slow) }
     }
 
     /// 써 보기 칸을 눌러 키보드를 띄우고 q 키 왼쪽 위 안쪽의 색을 읽는다.

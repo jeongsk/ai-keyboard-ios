@@ -1,6 +1,6 @@
 import XCTest
 
-/// 테마마다 자판, 추천 줄, AI 패널, 한/영 키 메뉴, 이모지 판, 빠른 설정을 찍어 build/themes/ 에 저장한다.
+/// 테마마다 자판, 추천 줄, AI 패널, 한/영 키 메뉴, 이모지 판, 문구 판, 빠른 설정을 찍어 build/themes/ 에 저장한다.
 /// 테마와 밝기는 환경 변수로 고른다: TEST_RUNNER_THEME=sage TEST_RUNNER_MODE=dark
 @MainActor
 final class ThemeScreensTests: XCTestCase {
@@ -39,6 +39,16 @@ final class ThemeScreensTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-reset", "-aiStub", "결과 글", "-theme", theme]
         app.launch()
+        app.openPhrases()
+        app.addPhrase("주소", "가짜시 시험구 예시로 1\n2층")
+        app.addPhrase("", "안녕하세요. 확인하고 연락드리겠습니다.")
+        app.addPhrase("계좌", "예시은행 000-000-000")
+        try record("app-phrases")
+        element("addPhrase").tap()
+        try record("app-editor")
+        app.terminate()
+        app.launchArguments = ["-aiStub", "결과 글", "-theme", theme]
+        app.launch()
         element("sample").tap()
         XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 10))
         sleep(2)
@@ -57,6 +67,12 @@ final class ThemeScreensTests: XCTestCase {
         XCTAssertTrue(element("emoji-list").waitForExistence(timeout: 3))
         try record("emoji")
         element("emoji-back").tap()
+
+        openMenu()
+        element("menu-phrases").tap()
+        XCTAssertTrue(element("phrase-list").waitForExistence(timeout: 3))
+        try record("phrases")
+        element("phrase-back").tap()
 
         openMenu()
         element("menu-settings").tap()
