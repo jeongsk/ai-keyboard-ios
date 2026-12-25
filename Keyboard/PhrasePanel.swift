@@ -12,11 +12,14 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
     /// 버튼을 누르는 순간(소리·진동).
     var onTouch: (() -> Void)?
     var onClose: (() -> Void)?
+    /// 있으면 ‘담아 둔 글’로 가는 단추를 보인다.
+    var onShowClips: (() -> Void)? { didSet { clipsButton.isHidden = onShowClips == nil } }
 
     private let phrases: [Phrase]
     private let table = UITableView(frame: .zero, style: .plain)
     private let messageLabel = UILabel()
     private let backButton = UIButton(type: .system)
+    private let clipsButton = UIButton(type: .system)
     /// 연달아 눌러도 한 번만 넣는다.
     private var picked = false
     private static let barHeight: CGFloat = 44
@@ -66,6 +69,17 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
             onClose?()
         }, for: .touchUpInside)
         addSubview(backButton)
+
+        clipsButton.setTitle("담아 둔 글", for: .normal)
+        clipsButton.titleLabel?.font = .systemFont(ofSize: 15)
+        clipsButton.tintColor = .themeText
+        clipsButton.accessibilityIdentifier = "phrase-clips"
+        clipsButton.isHidden = true
+        clipsButton.addAction(UIAction { [unowned self] _ in
+            onTouch?()
+            onShowClips?()
+        }, for: .touchUpInside)
+        addSubview(clipsButton)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -76,6 +90,7 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
         table.frame = CGRect(x: 0, y: 4, width: bounds.width, height: max(0, top - 4))
         messageLabel.frame = CGRect(x: 16, y: 4, width: max(0, bounds.width - 32), height: max(0, top - 4))
         backButton.frame = CGRect(x: 0, y: top, width: 52, height: Self.barHeight)
+        clipsButton.frame = CGRect(x: 60, y: top, width: 90, height: Self.barHeight)
     }
 
     // MARK: - 목록

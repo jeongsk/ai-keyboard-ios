@@ -50,6 +50,10 @@ enum SharedSettings {
     static let spaceSwipeKey = "spaceSwipe"
     static let slideTypingKey = "slideTyping"
     static let learningKey = "learning"
+    static let clipsKey = "clips"
+    static let autoClipsKey = "autoClips"
+    static let autoClipsStoppedKey = "autoClipsStopped"
+    static let fullAccessSeenKey = "fullAccessSeen"
     static let aiEnabledKey = "aiEnabled"
     static let aiEngineRefineKey = "aiEngineRefine"
     static let aiEngineToneKey = "aiEngineTone"
@@ -72,6 +76,23 @@ enum SharedSettings {
     static var slideTyping: Bool { flag(slideTypingKey, default: false) }
     /// 자주 쓰는 단어 기억하기. 기본 켜짐.
     static var learning: Bool { flag(learningKey, default: true) }
+    /// 담아 둔 글. 복사한 글을 저장하므로 기본 꺼짐.
+    static var clips: Bool { flag(clipsKey, default: false) }
+    /// 키보드가 뜰 때 마지막으로 복사한 글을 저절로 담기. 기본 꺼짐.
+    static var autoClips: Bool {
+        get { clips && flag(autoClipsKey, default: false) }
+        set { defaults.set(newValue, forKey: autoClipsKey) }
+    }
+    /// iOS가 읽기를 막아 키보드가 저절로 담기를 멈췄다. 다시 켜면 지운다.
+    static var autoClipsStopped: Bool {
+        get { flag(autoClipsStoppedKey, default: false) }
+        set { defaults.set(newValue, forKey: autoClipsStoppedKey) }
+    }
+    /// 키보드가 전체 접근이 켜진 것을 마지막으로 본 때. 꺼져 있으면 키보드가 여기에 쓸 수 없다.
+    static var fullAccessSeen: Date? {
+        get { defaults.object(forKey: fullAccessSeenKey) as? Date }
+        set { defaults.set(newValue, forKey: fullAccessSeenKey) }
+    }
     static var aiEnabled: Bool { flag(aiEnabledKey, default: true) }
 
     static var aiEngineRefine: AIEngine { engine(aiEngineRefineKey) }

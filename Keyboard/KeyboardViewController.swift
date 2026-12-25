@@ -6,7 +6,7 @@ import LanguageDetector
 #endif
 
 // 절대 규칙: 사용자가 입력한 글은 로그, print, 파일에 남기지 않는다.
-// 예외는 넷: 되돌린 단어(예외 목록), 자주 쓰는 단어와 횟수, 이어 쓴 두 단어와 횟수, 최근 쓴 이모지.
+// 예외는 다섯: 되돌린 단어(예외 목록), 자주 쓰는 단어와 횟수, 이어 쓴 두 단어와 횟수, 최근 쓴 이모지, 사용자가 붙여넣기로 담은 글(1시간, 기본 꺼짐).
 // 단어와 조합은 "자주 쓰는 단어 기억하기"가 켜져 있고 민감한 칸이 아닐 때만 저장한다.
 // 조합으로 쓴 내용을 일부 짐작할 수 있으므로 문장, 차례, 시각은 저장하지 않는다.
 // AI 요청도 사용자가 다듬기·말투·번역을 누를 때만 외부로 보낸다.
@@ -139,6 +139,7 @@ final class KeyboardViewController: UIInputViewController {
         learned = SharedSettings.learning ? SharedSettings.userStore.learned : [:]
         loadPairs()
         applyUserWords()
+        cleanClips()
         configure()
     }
 
@@ -161,6 +162,7 @@ final class KeyboardViewController: UIInputViewController {
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         loadDetector()
         loadSuggester()
+        captureClip()
     }
 
     override func viewWillLayoutSubviews() {
@@ -507,7 +509,124 @@ final class KeyboardViewController: UIInputViewController {
             insertPhrase(text)
         }
         panel.onClose = { [unowned self] in keyboard.cover = nil }
+        if SharedSettings.clips { panel.onShowClips = { [unowned self] in openClips() } }
         keyboard.cover = panel
+    }
+
+    // MARK: - 담아 둔 글
+
+    /// 키보드 안에만 둔다. 앱과 나누지 않는다.
+    private let clipStore = ClipStore(directory: URL.applicationSupportDirectory.appending(path: "Clips"))
+
+    private func clipContent() -> ClipPanel.Content {
+        guard !isSensitiveField else { return .blocked }
+        guard hasFullAccess else { return .needsFullAccess }
+        do { return .clips(try clipStore.load()) } catch { return .unreadable }
+    }
+
+    private func openClips() {
+        let store = clipStore
+        let panel = ClipPanel(content: clipContent(), returnTitle: keyboard.state.korean ? "한글" : "ABC",
+                              remaining: { store.remaining($0) })
+        panel.onTouch = { [unowned self] in
+            UIDevice.current.playInputClick()
+            tapHaptic()
+        }
+        // 아래 둘은 나중에 불려서, 그 사이 키보드가 사라졌을 수 있다.
+        panel.onRefresh = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            panel.content = clipContent()
+        }
+        panel.onPaste = { [weak self, weak panel] text in
+            // 받는 사이에 칸이 바뀌었을 수 있다.
+            guard let self, let panel, !isSensitiveField, SharedSettings.clips else { return }
+            panel.notice = addClip(text)
+            panel.content = clipContent()
+        }
+        panel.onPick = { [unowned self, unowned panel] clip in
+            guard !isSensitiveField, clipStore.remaining(clip) > 0 else {
+                panel.content = clipContent()
+                return
+            }
+            keyboard.cover = nil
+            insertPhrase(clip.text)
+        }
+        panel.onRemove = { [unowned self, unowned panel] clip in
+            do { _ = try clipStore.remove(clip.id); panel.notice = nil } catch { panel.notice = "지우지 못했어요" }
+            panel.content = clipContent()
+        }
+        panel.onRemoveAll = { [unowned self, unowned panel] in
+            do { try clipStore.removeAll(); panel.notice = nil } catch { panel.notice = "지우지 못했어요" }
+            panel.content = clipContent()
+        }
+        if SharedSettings.autoClips, hasFullAccess {
+            panel.onStopAuto = { [unowned panel] in
+                SharedSettings.autoClips = false
+                panel.onStopAuto = nil
+                panel.notice = "저절로 담기를 멈췄어요"
+            }
+        } else if SharedSettings.autoClipsStopped, hasFullAccess {
+            panel.notice = "iOS가 읽기를 막아 저절로 담기를 멈췄어요. ‘붙여넣기’는 쓸 수 있어요."
+        }
+        panel.onShowPhrases = { [unowned self] in openPhrases() }
+        panel.onClose = { [unowned self] in keyboard.cover = nil }
+        keyboard.cover = panel
+    }
+
+    private static let seenPasteboardKey = "seenPasteboard"
+
+    /// 저절로 담기를 켰을 때만, 키보드가 뜰 때 새로 복사한 글 하나를 읽는다.
+    private func captureClip() {
+        guard SharedSettings.autoClips, hasFullAccess else { return }
+        // 여기까지는 iOS가 알리지 않는 정보만 본다.
+        let board = UIPasteboard.general
+        let count = board.changeCount
+        let store = UserDefaults.standard
+        guard count != store.object(forKey: Self.seenPasteboardKey) as? Int else { return }
+        store.set(count, forKey: Self.seenPasteboardKey)
+        // 민감한 칸에 넣으려고 복사한 글과 암호 관리 앱이 숨기라고 한 글은 나중에도 담지 않는다.
+        guard !isSensitiveField, board.hasStrings,
+              !board.types.contains("org.nspasteboard.ConcealedType") else { return }
+        Task { [weak self] in
+            // iOS가 허용할지 묻는 동안 읽기가 멈춰 있어, 자판이 함께 멈추지 않게 밖에서 읽는다.
+            let text = await Task.detached { UIPasteboard.general.string }.value
+            guard let self, SharedSettings.autoClips else { return }
+            guard let text else {
+                // 묻는 알림이 매번 뜨지 않게 스스로 멈춘다.
+                SharedSettings.autoClips = false
+                SharedSettings.autoClipsStopped = true
+                return
+            }
+            guard !self.isSensitiveField else { return }
+            _ = try? self.clipStore.add(text)
+            (self.keyboard.cover as? ClipPanel)?.content = self.clipContent()
+        }
+    }
+
+    /// 담은 결과를 알릴 말.
+    private func addClip(_ text: String?) -> String {
+        guard let text else { return "글만 담을 수 있어요" }
+        do {
+            _ = try clipStore.add(text)
+            return "담았어요"
+        } catch {
+            return switch error {
+            case .blank: "빈 글이라 담지 않았어요"
+            case .tooLong: "2,000자가 넘어 담지 않았어요"
+            case .looksLikeCode: "인증번호일 수 있어 담지 않았어요"
+            case .unreadable, .writeFailed: "담지 못했어요. 잠시 뒤 다시 해 주세요."
+            }
+        }
+    }
+
+    /// 키보드가 뜰 때 지난 글을 파일에서 지운다. 기능을 껐으면 모두 지운다.
+    private func cleanClips() {
+        if SharedSettings.clips {
+            _ = try? clipStore.load()
+            if hasFullAccess { SharedSettings.fullAccessSeen = Date() }
+        } else {
+            try? clipStore.removeAll()
+        }
     }
 
     private func insertPhrase(_ text: String) {

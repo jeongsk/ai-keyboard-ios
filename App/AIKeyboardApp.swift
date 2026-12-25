@@ -10,7 +10,8 @@ struct AIKeyboardApp: App {
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
                         SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
-                        SharedSettings.learningKey, SharedSettings.exceptionsKey,
+                        SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
+                        SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
                         SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
                 SharedSettings.defaults.removeObject(forKey: key)
@@ -131,6 +132,8 @@ struct ContentView: View {
                         .accessibilityIdentifier("userDictionary")
                     NavigationLink("자주 쓰는 문구") { PhrasesView() }
                         .accessibilityIdentifier("phrases")
+                    NavigationLink("담아 둔 글") { ClipSettingsView() }
+                        .accessibilityIdentifier("clips")
                     NavigationLink("AI") { AISettingsView() }
                         .accessibilityIdentifier("aiSettings")
                 }
