@@ -70,6 +70,14 @@ struct ContentView: View {
         UIImpactFeedbackGenerator(style: hapticStrength.style).impactOccurred()
     }
 
+    /// 예: 버전 1.1.0 (2)
+    private static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "버전 \(version) (\(build))"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -139,6 +147,12 @@ struct ContentView: View {
                     Text("예외 단어")
                 } footer: {
                     Text("자동 변환을 되돌린 단어입니다. 다시 바꾸지 않습니다. 왼쪽으로 밀어 지웁니다.")
+                }
+                Section {
+                } footer: {
+                    Text(Self.versionText)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("appVersion")
                 }
             }
             .navigationTitle("AI 키보드")

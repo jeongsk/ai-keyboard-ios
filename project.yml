@@ -8,8 +8,9 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    # 앱과 키보드 확장이 함께 쓰는 버전. 여기서만 고친다(규칙: CLAUDE.md).
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
 packages:
   KeyboardCore:
     path: Packages/KeyboardCore
