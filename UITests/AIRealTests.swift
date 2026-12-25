@@ -98,22 +98,54 @@ final class AIRealTests: XCTestCase {
         }
     }
 
-    /// AI 설정에서 키를 저장하고 지운다. 이미 저장된 키가 있으면 건드리지 않는다.
-    func testKeySaveAndDelete() throws {
+    /// 유효한 키는 저장하고 다시 확인하고 지운다. 네트워크 대신 가짜 응답을 쓴다.
+    func testValidKeyIsCheckedAndSaved() throws {
+        try enterFakeKey(stub: "valid")
+        XCTAssertTrue(savedStatus.waitForExistence(timeout: 5))
+        XCTAssertEqual(savedStatus.label, "저장됨 · 유효한 키예요")
+        screenshot("ai-key-valid")
+
+        app.buttons["checkOpenRouterKey"].tap()
+        XCTAssertTrue(app.staticTexts["저장됨 · 유효한 키예요"].waitForExistence(timeout: 5))
+        deleteFakeKey()
+    }
+
+    /// OpenRouter가 거절한 키는 저장하지 않고 입력한 글도 남긴다.
+    func testInvalidKeyIsNotSaved() throws {
+        try enterFakeKey(stub: "invalid")
+        let error = app.staticTexts["openRouterKeyError"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertFalse(savedStatus.exists)
+        XCTAssertNotEqual(app.secureTextFields["openRouterKey"].value as? String, "OpenRouter API 키")
+        screenshot("ai-key-invalid")
+    }
+
+    /// 연결이 없으면 저장하되 확인하지 못했다고 알린다.
+    func testKeyIsSavedWhenItCannotBeChecked() throws {
+        try enterFakeKey(stub: "offline")
+        XCTAssertTrue(savedStatus.waitForExistence(timeout: 5))
+        XCTAssertEqual(savedStatus.label, "저장됨")
+        XCTAssertTrue(app.staticTexts["openRouterKeyUnknown"].exists)
+        screenshot("ai-key-offline")
+        deleteFakeKey()
+    }
+
+    /// 이미 저장된 키가 있으면 건드리지 않는다.
+    private func enterFakeKey(stub: String) throws {
+        app.terminate()
+        app.launchArguments = ["-keyStub", stub]
+        app.launch()
         openAISettings()
         if savedStatus.exists {
             throw XCTSkip("이미 저장된 OpenRouter 키가 있습니다")
         }
-
         let key = app.descendants(matching: .any)["openRouterKey"].firstMatch
         key.tap()
         key.typeText("test-not-a-real-key")
         app.buttons["saveOpenRouterKey"].tap()
+    }
 
-        XCTAssertTrue(savedStatus.waitForExistence(timeout: 5))
-        XCTAssertEqual(savedStatus.label, "저장됨")
-        screenshot("ai-settings")
-
+    private func deleteFakeKey() {
         app.buttons["deleteOpenRouterKey"].tap()
         XCTAssertTrue(savedStatus.waitForNonExistence(timeout: 5), "키를 지운 뒤 상태가 사라져야 합니다")
     }
