@@ -71,6 +71,62 @@ final class LongPressUITests: XCTestCase {
         shot("long-press-default")
     }
 
+    /// 자판에 적힌 순서대로 26개 키를 모두 길게 누른다.
+    func testEveryKeyInBothLayouts() {
+        let expected = "1234567890-/:;()₩&@.,?!'\"~"
+        for korean in [true, false] {
+            start()
+            if !korean { app.keys["language"].tap() }
+            for (key, text) in zip("qwertyuiopasdfghjklzxcvbnm", expected) {
+                let before = value.hasPrefix("1") ? value : "" // 빈 칸의 value는 안내 문구다.
+                app.keys[String(key)].press(forDuration: 0.7)
+                XCTAssertEqual(value, before + String(text), "\(korean ? "한글" : "영문") \(key)")
+            }
+            XCTAssertEqual(value, expected)
+        }
+    }
+
+    /// 천천히 쳐도 글자가 들어간다.
+    func testSlowTypingKeepsLetters() {
+        for seconds in [0.2, 0.3] {
+            start()
+            for key in "dkssud" { app.keys[String(key)].press(forDuration: seconds) }
+            XCTAssertEqual(value, "안녕", "\(seconds)초")
+        }
+    }
+
+    /// 조합 중에 길게 눌러도 앞 글자가 그대로 남고, 이어서 칠 수 있다.
+    func testHoldWhileComposing() {
+        start()
+        type("dks")
+        app.keys["c"].press(forDuration: 0.7)
+        XCTAssertEqual(value, "안?")
+        type("rkqt")
+        app.keys["r"].press(forDuration: 0.7)
+        XCTAssertEqual(value, "안?값4")
+        type("r")
+        app.keys["k"].press(forDuration: 0.7)
+        type("k")
+        XCTAssertEqual(value, "안?값4ㄱ&ㅏ")
+    }
+
+    /// 숫자가 뜬 뒤 옆 키로 밀면 그 키의 글자가 들어간다.
+    func testDragAfterAlternateTypesOtherLetter() {
+        start()
+        app.keys["r"].press(forDuration: 0.8, thenDragTo: app.keys["t"])
+        XCTAssertEqual(value, "ㅅ")
+    }
+
+    /// 두 번 눌러 쌍자음을 켜도 같은 키를 길게 누르면 숫자다.
+    func testDoubleTapAndHoldTogether() {
+        start("doubleTap")
+        app.keys["q"].doubleTap()
+        type("k")
+        app.keys["q"].tap()
+        app.keys["q"].press(forDuration: 0.7)
+        XCTAssertEqual(value, "빱1")
+    }
+
     /// 저장된 설정이 없으면("-reset" 직후) 표시가 보인다.
     func testHintsShownByDefault() throws {
         start()

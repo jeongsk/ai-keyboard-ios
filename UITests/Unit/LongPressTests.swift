@@ -42,13 +42,36 @@ final class LongPressTests: XCTestCase {
         }
     }
 
+    /// 한글과 영문 자판의 26개 키 모두, 모서리에 적힌 글자가 그대로 들어간다.
+    func testEveryKeyTypesTheHintItShows() {
+        view.showsHints = true
+        for korean in [true, false] {
+            view.state.korean = korean
+            for id in "qwertyuiopasdfghjklzxcvbnm".map(String.init) {
+                let shown = labels(in: key(id)).filter { !$0.isEmpty }
+                XCTAssertEqual(shown.count, 2, "원래 글자와 표시: \(id) \(shown)")
+                actions = []
+                let finger = Finger()
+                down(finger, id)
+                wait(0.45)
+                up(finger)
+                guard case .symbol(let typed)? = actions.first else { XCTFail("\(id): \(actions)"); continue }
+                XCTAssertEqual(actions.count, 1)
+                XCTAssertTrue(shown.contains(typed), "\(id): 표시 \(shown), 입력 \(typed)")
+            }
+        }
+    }
+
     func testShortPressTypesLetter() {
-        let finger = Finger()
-        down(finger, "r")
-        wait(0.2)
-        up(finger)
-        wait()
-        XCTAssertEqual(actions, [.letter("r")])
+        for seconds in [0.2, 0.3] {
+            actions = []
+            let finger = Finger()
+            down(finger, "r")
+            wait(seconds)
+            up(finger)
+            wait()
+            XCTAssertEqual(actions, [.letter("r")], "\(seconds)초")
+        }
     }
 
     func testOffTypesLetter() {
