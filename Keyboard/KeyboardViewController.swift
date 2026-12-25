@@ -249,6 +249,8 @@ final class KeyboardViewController: UIInputViewController {
         if SharedSettings.slideTyping { loadSlideEngine() } else { slideEngine = nil }
         keyboard.slideEnabled = slideEngine != nil && !plain
         session.doubleTapEnabled = SharedSettings.doubleTap
+        keyboard.longPressEnabled = SharedSettings.longPress
+        keyboard.showsHints = SharedSettings.longPressHints
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain

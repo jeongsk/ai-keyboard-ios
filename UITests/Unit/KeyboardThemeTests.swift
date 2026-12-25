@@ -16,6 +16,7 @@ final class KeyboardThemeTests: XCTestCase {
     private static let pairs: [(name: String, text: KeyPath<ThemeColors, UIColor>, on: [KeyPath<ThemeColors, UIColor>])] = [
         ("키 글자", \.text, [\.key]),
         ("눌린 키 글자", \.text, [\.pressedKey]),
+        ("길게 누르기 표시", \.barText, [\.key]),
         ("한/A 표시", \.hint, [\.key]),
         ("눌린 스페이스의 한/A 표시", \.hint, [\.pressedKey]),
         ("글자 확대와 메뉴", \.text, [\.popup]),

@@ -9,7 +9,8 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
-                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey,
+                        SharedSettings.longPressKey, SharedSettings.longPressHintsKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
                         SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
@@ -62,6 +63,8 @@ struct ContentView: View {
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
     @AppStorage(SharedSettings.doubleTapKey, store: SharedSettings.defaults) private var doubleTap = false
+    @AppStorage(SharedSettings.longPressKey, store: SharedSettings.defaults) private var longPress = true
+    @AppStorage(SharedSettings.longPressHintsKey, store: SharedSettings.defaults) private var longPressHints = true
     @AppStorage(SharedSettings.slideTypingKey, store: SharedSettings.defaults) private var slideTyping = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -103,6 +106,16 @@ struct ContentView: View {
                     Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
+                }
+                Section {
+                    Toggle("길게 눌러 숫자·기호", isOn: $longPress)
+                        .accessibilityIdentifier("longPress")
+                    if longPress {
+                        Toggle("키에 작게 표시", isOn: $longPressHints)
+                            .accessibilityIdentifier("longPressHints")
+                    }
+                } footer: {
+                    Text("글자 키를 길게 누르면 윗줄은 숫자, 나머지 줄은 기호가 됩니다. 예: ㄱ은 4, ㅊ은 ?, ㅍ은 !. 숫자나 기호가 뜬 뒤 다른 키로 밀면 그 키의 글자가 들어갑니다.")
                 }
                 Section {
                     Toggle("두 번 눌러 쌍자음", isOn: $doubleTap)

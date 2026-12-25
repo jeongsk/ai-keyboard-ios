@@ -257,7 +257,8 @@ final class BarTests: XCTestCase {
         screenshot("learned")
         app.switches["learning"].switches.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
-        app.swipeDown()
+        // 설정 줄이 늘어 한 번으로는 맨 위까지 돌아오지 않는다.
+        for _ in 0..<5 where !field.isHittable { app.swipeDown() }
         focus()
         english()
         type("kvwqzx ")

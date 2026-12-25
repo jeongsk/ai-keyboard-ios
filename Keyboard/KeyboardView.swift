@@ -113,6 +113,8 @@ private struct Key {
     var label: String
     var prominent = false
     var mark: String?
+    /// 길게 누르면 대신 넣을 숫자·기호.
+    var alternate: String?
 
     var showsPopup: Bool {
         switch action {
@@ -127,9 +129,10 @@ private final class KeyView: UIView {
     private let title = UILabel()
     private let prompt = UILabel()
     private let icon = UIImageView()
+    private let hint = UILabel()
     var activate: (() -> Void)?
 
-    init(_ key: Key) {
+    init(_ key: Key, showsHint: Bool) {
         self.key = key
         super.init(frame: key.frame)
         isUserInteractionEnabled = false
@@ -159,6 +162,16 @@ private final class KeyView: UIView {
             title.textColor = .themeHint
             title.textAlignment = .right
             title.frame = CGRect(x: 0, y: bounds.maxY - 19, width: bounds.width - 7, height: 16)
+        }
+        if showsHint, let alternate = key.alternate {
+            hint.text = alternate
+            hint.font = .systemFont(ofSize: 10)
+            hint.textColor = .barText
+            hint.textAlignment = .right
+            hint.frame = CGRect(x: 0, y: 1, width: bounds.width - 4, height: 12)
+            addSubview(hint)
+            // W나 ㅓ처럼 넓거나 높은 글자가 표시에 닿지 않게 조금 내린다.
+            title.frame.origin.y += 2
         }
         // 스페이스 밀기 준비 중 바뀔 언어를 가운데에 보여 준다.
         prompt.font = .systemFont(ofSize: 16)
@@ -204,6 +217,7 @@ private final class KeyView: UIView {
             title.alpha = isFaded ? 0 : 1
             prompt.alpha = isFaded ? 0 : 1
             icon.alpha = isFaded ? 0 : 1
+            hint.alpha = isFaded ? 0 : 1
         }
     }
 
@@ -295,7 +309,7 @@ final class KeyboardView: UIInputView {
     var onSpaceArm: ((Bool) -> Void)?
     /// 한/영 키를 길게 눌러 뜬 메뉴에서 골랐다.
     var onMenu: ((KeyboardMenuItem) -> Void)?
-    /// 메뉴가 뜨거나 강조한 항목이 바뀌었다(진동).
+    /// 메뉴가 뜨거나 강조한 항목이 바뀌었다. 길게 눌러 숫자·기호로 바뀌었을 때도 부른다(진동).
     var onMenuFeedback: (() -> Void)?
     /// 스페이스를 옆으로 밀어 한/영 전환. 끄면 예전과 같다.
     var spaceSwipeEnabled = true
@@ -307,6 +321,14 @@ final class KeyboardView: UIInputView {
     var onSlide: ((SlidePath) -> Void)?
     /// VoiceOver에서는 슬라이드를 쓰지 않는다. 시험에서 바꿔 넣는다.
     var isVoiceOverRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    /// 글자 키를 길게 눌러 숫자·기호 넣기. 끄면 예전과 같다.
+    var longPressEnabled = false {
+        didSet { if longPressEnabled != oldValue { rebuild() } }
+    }
+    /// 길게 누르면 나올 글자를 키 모서리에 작게 적는다.
+    var showsHints = false {
+        didSet { if showsHints != oldValue { rebuild() } }
+    }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     let globeButton = UIButton(type: .system)
@@ -372,6 +394,9 @@ final class KeyboardView: UIInputView {
     private var isRepeating = false
     private var cursorTimer: Timer?
     private var menuTimer: Timer?
+    private var alternateTimer: Timer?
+    /// alternateTimer가 기다리는 손가락.
+    private var alternateTouch: TouchID?
     private var menu: LanguageMenu?
     /// 메뉴를 고르고 있는 손가락. 메뉴를 띄운 채 손을 떼면 nil이다.
     private var menuTouch: TouchID?
@@ -458,7 +483,7 @@ final class KeyboardView: UIInputView {
         keyViews.values.forEach { $0.removeFromSuperview() }
         keyViews = [:]
         for key in keys {
-            let view = KeyView(key)
+            let view = KeyView(key, showsHint: longPressEnabled && showsHints)
             view.activate = { [unowned self] in
                 onTouchDown?()
                 onAction?(key.action)
@@ -471,6 +496,13 @@ final class KeyboardView: UIInputView {
                         return true
                     }
                 }
+            }
+            if longPressEnabled, let alternate = key.alternate {
+                view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "\(alternate) 넣기") { [weak self] _ in
+                    self?.onTouchDown?()
+                    self?.onAction?(.symbol(alternate))
+                    return true
+                }]
             }
             view.isPressed = touches.values.contains { $0.key.id == key.id }
             view.isFaded = isCursorMode
@@ -525,6 +557,7 @@ final class KeyboardView: UIInputView {
                 // 순정 획을 3배율 픽셀로 재서 맞춘 크기. 소문자만 크다.
                 characters(row, list, width: unit, size: state.korean || state.shifted ? 22 : 24.5)
             }
+            for index in keys.indices { keys[index].alternate = Self.alternates[Character(keys[index].id)] }
             keys.append(Key(id: "shift", action: .shift, frame: side,
                             symbol: state.capsLocked ? "capslock.fill" : (state.shifted ? "shift.fill" : "shift"),
                             label: state.capsLocked ? "대문자 고정" : "시프트"))
@@ -579,6 +612,10 @@ final class KeyboardView: UIInputView {
         "z": "ㅋ", "x": "ㅌ", "c": "ㅊ", "v": "ㅍ", "b": "ㅠ", "n": "ㅜ", "m": "ㅡ",
         "Q": "ㅃ", "W": "ㅉ", "E": "ㄸ", "R": "ㄲ", "T": "ㅆ", "O": "ㅒ", "P": "ㅖ",
     ]
+
+    /// 123 자판과 같은 줄, 비슷한 자리에 둔다. 아랫줄 끝의 "와 ~만 더했다.
+    private static let alternates: [Character: String] = Dictionary(
+        uniqueKeysWithValues: zip("qwertyuiopasdfghjklzxcvbnm", "1234567890-/:;()₩&@.,?!'\"~").map { ($0, String($1)) })
 
     private static func returnTitle(_ type: UIReturnKeyType) -> String? {
         switch type {
@@ -738,8 +775,10 @@ final class KeyboardView: UIInputView {
         guard let key = key(at: point) else { return }
         onTouchDown?()
         var mode = Mode.press
+        alternateTimer?.invalidate()
         switch key.action {
         case .letter:
+            if longPressEnabled { startAlternateTimer(id) }
             if slideEnabled, touches.isEmpty, !isVoiceOverRunning() { slide = SlideTracker(id: id, at: point) }
         case .backspace:
             mode = .delete(startX: point.x, swiping: false, armed: false)
@@ -791,6 +830,8 @@ final class KeyboardView: UIInputView {
             // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
             guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
             if held.key.action == .language { menuTimer?.invalidate() }
+            // 다른 키로 옮기면 그 키의 글자를 넣는다. 길게 누르기는 처음 누른 키에서만 된다.
+            if alternateTouch == id { alternateTimer?.invalidate() }
             release(id, held.key)
             held.key = key
             touches[id] = held
@@ -874,6 +915,7 @@ final class KeyboardView: UIInputView {
             break
         }
         if slide?.id == id { slide = nil }
+        if alternateTouch == id { alternateTimer?.invalidate() }
         cursorTimer?.invalidate()
         release(id, held.key)
         touches[id] = nil
@@ -886,6 +928,27 @@ final class KeyboardView: UIInputView {
         cursorTimer?.invalidate()
         release(id, held.key)
         onAction?(held.key.action)
+    }
+
+    // MARK: - 길게 눌러 숫자·기호
+
+    private func startAlternateTimer(_ id: TouchID) {
+        alternateTouch = id
+        alternateTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showAlternate(id) }
+        }
+    }
+
+    /// 누르고 있는 글자를 숫자·기호로 바꿔 둔다. 떼면 그것이 들어간다.
+    private func showAlternate(_ id: TouchID) {
+        guard var held = touches[id], case .press = held.mode, case .letter = held.key.action,
+              let alternate = held.key.alternate else { return }
+        release(id, held.key)
+        held.key.action = .symbol(alternate)
+        held.key.title = alternate
+        touches[id] = held
+        press(id, held.key)
+        onMenuFeedback?()
     }
 
     // MARK: - 한/영 키 메뉴
@@ -946,6 +1009,7 @@ final class KeyboardView: UIInputView {
         deleteTimer = nil
         cursorTimer?.invalidate()
         cursorTimer = nil
+        alternateTimer?.invalidate()
         isRepeating = false
         endSlide(animated: false)
         let held = touches

@@ -50,6 +50,8 @@ enum SharedSettings {
     static let spaceSwipeKey = "spaceSwipe"
     static let slideTypingKey = "slideTyping"
     static let doubleTapKey = "doubleTap"
+    static let longPressKey = "longPress"
+    static let longPressHintsKey = "longPressHints"
     static let learningKey = "learning"
     static let clipsKey = "clips"
     static let autoClipsKey = "autoClips"
@@ -76,6 +78,10 @@ enum SharedSettings {
     /// 글자 위를 미끄러져 단어 넣기. 실제 손가락으로 잰 정확도가 없어 기본 꺼짐.
     /// 예사소리 키를 빠르게 두 번 눌러 쌍자음 치기. 기본 꺼짐.
     static var doubleTap: Bool { flag(doubleTapKey, default: false) }
+    /// 글자 키를 길게 눌러 숫자·기호 넣기. 기본 켜짐.
+    static var longPress: Bool { flag(longPressKey, default: true) }
+    /// 키 모서리에 그 숫자·기호를 작게 적기. 기본 켜짐. 길게 누르기를 끄면 이 값과 관계없이 보이지 않는다.
+    static var longPressHints: Bool { flag(longPressHintsKey, default: true) }
     static var slideTyping: Bool { flag(slideTypingKey, default: false) }
     /// 자주 쓰는 단어 기억하기. 기본 켜짐.
     static var learning: Bool { flag(learningKey, default: true) }
