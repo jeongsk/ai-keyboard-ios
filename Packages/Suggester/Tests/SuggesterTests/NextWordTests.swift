@@ -56,3 +56,11 @@ private func next(_ context: String, _ layout: InputLayout, followers: [String: 
     #expect(next("점심은 ", .korean, followers: ["회사에서": 6]).contains("회사에서"))
     #expect(next("오늘 ", .korean, followers: ["초코랑": 6]).contains("초코랑"))
 }
+
+/// 한국어는 한 번 이어 쓴 말도 추천에 들어올 수 있지만 자주 쓴 말을 밀어내지 않는다. 영어는 두 번부터 본다.
+@Test func followersUsedOnce() {
+    #expect(next("쿄쿄쿄랑 ", .korean, followers: ["쿠쿠쿠를": 1]).contains("쿠쿠쿠를"))
+    #expect(next("점심은 ", .korean, followers: ["회사에서": 4, "집에서": 1, "밖에서": 1, "혼자": 1]).first == "회사에서")
+    #expect(!next("zzzzqq ", .english, followers: ["kvwq": 1]).contains("kvwq"))
+    #expect(next("zzzzqq ", .english, followers: ["kvwq": 2]).contains("kvwq"))
+}

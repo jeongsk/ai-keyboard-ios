@@ -125,4 +125,20 @@ final class NextWordUITests: XCTestCase {
         english()
         XCTAssertFalse(offered())
     }
+
+    /// 한국어는 한 번 이어 쓴 말도 새 글에서 추천한다.
+    func testKoreanPairIsOfferedAfterOneUse() {
+        focus()
+        if app.keys["q"].label != "ㅂ" { app.keys["language"].tap() }
+        type("zyzyfkd ")  // 쿄쿄랑
+        sleep(1)
+        XCTAssertFalse(candidates.contains("쿠쿠를"), "\(candidates)")
+        type("znznfmf ")  // 쿠쿠를
+        XCTAssertEqual(value, "쿄쿄랑 쿠쿠를 ")
+        app.buttons["clearSample"].tap()
+        if app.keys["q"].label != "ㅂ" { app.keys["language"].tap() }
+        type("zyzyfkd ")
+        sleep(1)
+        XCTAssertTrue(candidates.contains("쿠쿠를"), "\(candidates)")
+    }
 }

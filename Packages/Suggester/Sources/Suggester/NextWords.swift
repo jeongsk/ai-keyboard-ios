@@ -74,16 +74,27 @@ extension Lexicon {
             mix(.word(i))
             if context.lastStartsSentence { mix(.pair(NextTable.start, i)) } else if let j = context.before.flatMap(index) { mix(.pair(j, i)) }
         }
-        let used = pairs.values.reduce(0, +)
-        let userShare = Double(used) / max(Double(used) + Self.userDoubt * Double(pairs.count), 1)
+        let (own, userShare) = isKorean ? Self.koreanShare(pairs) : Self.englishShare(pairs)
         // blend가 scores를 고친 뒤에 순위를 매겨야 한다.
-        let others = blend([(context.followed, Self.contextShare), (pairs, userShare)], &scores)
+        let others = blend([(context.followed.mapValues(Double.init), Self.contextShare), (own, userShare)], &scores)
         return top(scores, others)
     }
 
-    /// 앞글에서 이어졌던 말의 몫, 사용자가 이어 쓴 말을 얼마나 조심스레 볼지(클수록 많이 써야 앞선다). tune 글로 골랐다.
+    /// 앞글에서 이어졌던 말의 몫. 아래 값들과 함께 tune 글로 골랐다.
     static let contextShare = 0.3
-    static let userDoubt = 10.0
+
+    /// 한 번 이어 쓴 말도 조금 본다. 횟수마다 0.8을 빼서 한 번짜리는 약하고, 한 번짜리가 많아도 자주 쓴 말의 몫은 줄지 않는다.
+    private static func koreanShare(_ pairs: [String: Int]) -> (counts: [String: Double], share: Double) {
+        let counts = pairs.mapValues { Double($0) - 0.8 }
+        return (counts, counts.values.reduce(0, +) / (Double(pairs.values.reduce(0, +)) + 5))
+    }
+
+    /// 두 번 이상 이어 쓴 말만 본다. 영어에 한국어 방식을 쓰면 재어 본 세 글 중 두 글에서 덜 맞았다.
+    private static func englishShare(_ pairs: [String: Int]) -> (counts: [String: Double], share: Double) {
+        let counts = pairs.filter { $0.value >= 2 }.mapValues(Double.init)
+        let used = counts.values.reduce(0, +)
+        return (counts, used / max(used + 10 * Double(counts.count), 1))
+    }
 
     private func index(_ word: String) -> Int? {
         if !isKorean { return words.index(of: Array(word.utf8)) }
@@ -91,14 +102,14 @@ extension Lexicon {
     }
 
     /// 표에 없는 말은 글 그대로 돌려준다.
-    private func blend(_ sources: [(counts: [String: Int], share: Double)], _ scores: inout [Int: Double]) -> [String: Double] {
+    private func blend(_ sources: [(counts: [String: Double], share: Double)], _ scores: inout [Int: Double]) -> [String: Double] {
         var others: [String: (text: String, score: Double)] = [:]
         for (counts, share) in sources where !counts.isEmpty {
-            let total = Double(counts.values.reduce(0, +))
+            let total = counts.values.reduce(0, +)
             for i in scores.keys { scores[i]! *= 1 - share }
             for word in others.keys { others[word]!.score *= 1 - share }
             for (word, count) in counts {
-                let p = share * Double(count) / total
+                let p = share * count / total
                 let key = NextContext.key(word)
                 if let i = index(key) { scores[i, default: 0] += p } else { others[key, default: (word, 0)].score += p }
             }

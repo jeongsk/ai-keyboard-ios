@@ -4,8 +4,6 @@ import Foundation
 /// 조합만으로도 쓴 내용을 일부 짐작할 수 있으므로 개수를 제한하고, 드문 것과 오래된 것부터 버린다.
 public struct LearnedPairs: Codable, Equatable, Sendable {
     public static let limit = 5000
-    /// 이보다 적게 나온 조합은 추천에 쓰지 않는다.
-    static let leastUsed = 2
     /// 오래된 정도는 이만큼 배울 때마다 하나 올라가는 거친 값으로만 둔다. 차례를 다 적으면 문장을 되맞출 수 있다.
     static let recordsPerAge = 500
 
@@ -39,9 +37,9 @@ public struct LearnedPairs: Codable, Equatable, Sendable {
 
     public var count: Int { entries.values.reduce(0) { $0 + $1.count } }
 
-    /// 앞 단어 다음에 두 번 이상 이어 쓴 말과 횟수.
+    /// 앞 단어 다음에 이어 쓴 말과 횟수. 몇 번부터 추천에 쓸지는 Suggester가 언어마다 정한다.
     public func followers(of previous: String) -> [String: Int] {
-        entries[previous.lowercased()]?.compactMapValues { $0.count >= Self.leastUsed ? $0.count : nil } ?? [:]
+        entries[previous.lowercased()]?.mapValues(\.count) ?? [:]
     }
 
     public mutating func record(_ previous: String, _ word: String) {

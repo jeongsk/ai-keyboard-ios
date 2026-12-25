@@ -76,7 +76,7 @@ func measureNext(_ path: String, _ language: String) throws {
 }
 
 /// 사용자 학습 모의: 앞 절반의 글을 한 사람이 친 것으로 보고 단어 조합을 배운 뒤, 뒤 절반에서 전후를 잰다.
-/// 저장 규칙은 앱과 같다: 두 글자 이상 낱말끼리, 두 번 이상 나온 조합만 쓴다(UserStore, LearnedPairs).
+/// 저장 규칙은 앱과 같다: 두 글자 이상 낱말끼리, 몇 번부터 쓸지는 Suggester가 정한다(UserStore, LearnedPairs).
 func measureLearning(_ path: String, _ language: String) throws {
     let documents = try nextSpots(path, language)
     var pairs: [String: [String: Int]] = [:]
@@ -85,14 +85,13 @@ func measureLearning(_ path: String, _ language: String) throws {
               previous.allSatisfy(\.isLetter), spot.answer.allSatisfy(\.isLetter) else { continue }
         pairs[previous.lowercased(), default: [:]][spot.answer, default: 0] += 1
     }
-    let used = pairs.mapValues { $0.filter { $0.value >= 2 } }
     var before = NextTally(), after = NextTally()
     for spot in documents.dropFirst(documents.count / 2).joined() {
         let previous = previousWord(spot.context)
         before.add(ask("", "", language, previous, context: spot.context).candidates, spot.answer)
-        let user = UserWords(followers: previous.flatMap { used[$0.lowercased()] } ?? [:])
+        let user = UserWords(followers: previous.flatMap { pairs[$0.lowercased()] } ?? [:])
         after.add(ask("", "", language, previous, user, context: spot.context).candidates, spot.answer)
     }
     let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-    print("\(name) \(after.n)곳, 배운 조합 \(pairs.values.map(\.count).reduce(0, +)) 중 \(used.values.map(\.count).reduce(0, +))개 사용: 학습 전 \(before.text) → 후 \(after.text)")
+    print("\(name) \(after.n)곳, 배운 조합 \(pairs.values.map(\.count).reduce(0, +))개: 학습 전 \(before.text) → 후 \(after.text)")
 }

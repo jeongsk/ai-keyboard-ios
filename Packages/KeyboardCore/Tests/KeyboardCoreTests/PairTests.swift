@@ -147,14 +147,14 @@ func pairsWithinSentence(keys: String, expected: [String]) {
     #expect(rig.session.suggestionWord?.context == "")
 }
 
-@Test func pairsNeedRepeatsAndForget() {
+@Test func pairsCountAndForget() {
     var pairs = LearnedPairs()
     pairs.record("점심은", "회사에서")
-    #expect(pairs.followers(of: "점심은").isEmpty)
+    #expect(pairs.followers(of: "점심은") == ["회사에서": 1])
     pairs.record("점심은", "회사에서")
     #expect(pairs.followers(of: "점심은") == ["회사에서": 2])
     pairs.retract("점심은", "회사에서")
-    #expect(pairs.followers(of: "점심은").isEmpty)
+    #expect(pairs.followers(of: "점심은") == ["회사에서": 1])
     pairs.retract("점심은", "회사에서")
     #expect(pairs.count == 0)
 
@@ -180,7 +180,6 @@ func pairsWithinSentence(keys: String, expected: [String]) {
     // 마지막에 배운 것은 남아 한 번 더 치면 쓰이고, 가장 오래된 한 번짜리는 버려졌다.
     add(LearnedPairs.limit)
     #expect(pairs.followers(of: names[LearnedPairs.limit / 80])[names[LearnedPairs.limit % 80]] == 2)
-    add(1)
     #expect(pairs.followers(of: names[0])[names[1]] == nil)
 }
 
