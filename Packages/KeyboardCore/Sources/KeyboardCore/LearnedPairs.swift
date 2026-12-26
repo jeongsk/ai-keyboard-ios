@@ -68,6 +68,27 @@ public struct LearnedPairs: Codable, Equatable, Sendable {
         }
     }
 
+    /// 백업한 조합을 합친다. 횟수는 더하지 않고 큰 쪽을 쓴다.
+    mutating func merge(_ old: LearnedPairs) {
+        records = max(records, min(max(old.records, 0), UserStore.countLimit))
+        let newest = records / Self.recordsPerAge
+        for (previous, followers) in old.entries where UserStore.isLearnable(previous) {
+            for (word, entry) in followers where UserStore.isLearnable(word) && entry.count > 0 {
+                let now = entries[previous.lowercased()]?[word]
+                entries[previous.lowercased(), default: [:]][word] = Entry(
+                    count: max(now?.count ?? 0, min(entry.count, UserStore.countLimit)),
+                    age: max(now?.age ?? 0, min(max(entry.age, 0), newest)))
+            }
+        }
+        if count > Self.limit { trim() }
+    }
+
+    func newPairs(since old: LearnedPairs) -> Int {
+        entries.reduce(0) { sum, item in
+            sum + item.value.keys.count { old.entries[item.key]?[$0] == nil }
+        }
+    }
+
     private mutating func set(_ entry: Entry?, _ previous: String, _ word: String) {
         entries[previous]?[word] = entry
         if entries[previous]?.isEmpty == true { entries[previous] = nil }

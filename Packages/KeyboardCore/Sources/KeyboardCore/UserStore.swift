@@ -91,6 +91,45 @@ public struct UserStore: Sendable {
         write(pairs, to: pairsURL)
     }
 
+    // MARK: 백업
+
+    /// 파일이 없으면 빈 값. 있는데 읽지 못하면 던져, 비어 있는 것으로 잘못 알고 백업하거나 덮어쓰지 않게 한다.
+    public func loadForBackup() throws -> (dictionary: UserDictionary, learned: Backup.Learned) {
+        (try strict(dictionaryURL) ?? UserDictionary(),
+         Backup.Learned(words: try strict(learnedURL) ?? [:], pairs: try strict(pairsURL) ?? LearnedPairs()))
+    }
+
+    public func restore(_ dictionary: UserDictionary) throws {
+        try JSONEncoder().encode(dictionary).write(to: dictionaryURL, options: .atomic)
+    }
+
+    public func restore(_ learned: Backup.Learned) throws {
+        try JSONEncoder().encode(learned.words).write(to: learnedURL, options: .atomic)
+        try JSONEncoder().encode(learned.pairs).write(to: pairsURL, options: .atomic)
+    }
+
+    /// 횟수는 더하지 않고 큰 쪽을 쓴다. 한도를 넘으면 자주 쓴 것을 남긴다.
+    static func merged(_ now: [String: Int], _ old: [String: Int]) -> [String: Int] {
+        let valid = old.filter { isLearnable($0.key) && $0.value > 0 }.mapValues { min($0, countLimit) }
+        let all = now.merging(valid, uniquingKeysWith: max)
+        guard all.count > learnedLimit else { return all }
+        let order = all.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+        return Dictionary(uniqueKeysWithValues: order.prefix(learnedLimit).map { ($0.key, $0.value) })
+    }
+
+    /// 백업 파일의 횟수가 너무 커서 더하다 넘치지 않게 한다.
+    static let countLimit = 1_000_000
+
+    private func strict<T: Decodable>(_ url: URL) throws -> T? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
     private func read<T: Decodable>(_ url: URL) -> T? {
         (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }

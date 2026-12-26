@@ -161,6 +161,8 @@ struct ContentView: View {
                         .accessibilityIdentifier("clips")
                     NavigationLink("AI") { AISettingsView() }
                         .accessibilityIdentifier("aiSettings")
+                    NavigationLink("백업과 복원") { BackupView() }
+                        .accessibilityIdentifier("backup")
                 }
                 Section {
                     if exceptions.isEmpty {
@@ -193,6 +195,8 @@ struct ContentView: View {
             .refreshable { exceptions = SharedSettings.exceptions }
             .onChange(of: sample) { exceptions = SharedSettings.exceptions }
             .onChange(of: scenePhase) { exceptions = SharedSettings.exceptions }
+            // 백업을 가져온 뒤 돌아왔을 때.
+            .onAppear { exceptions = SharedSettings.exceptions }
         }
     }
 }
