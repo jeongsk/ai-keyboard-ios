@@ -83,6 +83,8 @@ th, td { padding: 14px 0; border-top: 1px solid var(--line); vertical-align: bas
 th { text-align: left; font-weight: 400; padding-right: 20px; }
 td { text-align: right; font-variant-numeric: tabular-nums; }
 td b { font-size: 1.25rem; white-space: nowrap; }
+.faq h3 { margin: 0 0 .3em; font-size: 1.12rem; line-height: 1.4; }
+.faq p { margin-bottom: 1.6em; }
 small { color: var(--soft); }
 dl { margin: 0; }
 dl div { display: grid; grid-template-columns: 6em 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
