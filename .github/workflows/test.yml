@@ -43,8 +43,12 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate
       # 화면을 직접 누르는 UI 시험은 시뮬레이터에 키보드를 켜 둬야 하고 한 시간 가까이 걸려 여기서 돌리지 않는다. 빌드는 함께 확인된다.
-      - name: Build and run the unit tests
+      - name: Build the app, keyboard, and tests
         run: |
-          xcodebuild test -project AIKeyboard.xcodeproj -scheme AIKeyboard \
-            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' \
+          xcodebuild build-for-testing -project AIKeyboard.xcodeproj -scheme AIKeyboard \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64
+      - name: Run the unit tests
+        run: |
+          xcodebuild test-without-building -project AIKeyboard.xcodeproj -scheme AIKeyboard \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' -derivedDataPath build \
             -only-testing:AIKeyboardTests -parallel-testing-enabled NO
