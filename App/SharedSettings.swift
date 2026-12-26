@@ -36,6 +36,16 @@ enum HapticStrength: Int, CaseIterable {
     }
 }
 
+extension DoubleTapInterval {
+    var title: String {
+        switch self {
+        case .short: "짧게"
+        case .medium: "보통"
+        case .long: "길게"
+        }
+    }
+}
+
 /// 앱과 키보드가 App Group으로 나눠 쓰는 값.
 enum SharedSettings {
     private static let group = "group.com.anpigon.aikeyboard"
@@ -51,6 +61,7 @@ enum SharedSettings {
     static let spaceSwipeKey = "spaceSwipe"
     static let slideTypingKey = "slideTyping"
     static let doubleTapKey = "doubleTap"
+    static let doubleTapIntervalKey = "doubleTapInterval"
     static let longPressKey = "longPress"
     static let longPressHintsKey = "longPressHints"
     static let learningKey = "learning"
@@ -82,6 +93,9 @@ enum SharedSettings {
     /// 글자 위를 미끄러져 단어 넣기. 실제 손가락으로 잰 정확도가 없어 기본 꺼짐.
     /// 예사소리 키를 빠르게 두 번 눌러 쌍자음, ㅐ·ㅔ로 ㅒ·ㅖ 치기. 기본 꺼짐.
     static var doubleTap: Bool { flag(doubleTapKey, default: false) }
+    static var doubleTapInterval: DoubleTapInterval {
+        (defaults.object(forKey: doubleTapIntervalKey) as? Int).flatMap(DoubleTapInterval.init) ?? .medium
+    }
     /// 글자 키를 길게 눌러 숫자·기호 넣기. 기본 켜짐.
     static var longPress: Bool { flag(longPressKey, default: true) }
     /// 키 모서리에 그 숫자·기호를 작게 적기. 기본 켜짐. 길게 누르기를 끄면 이 값과 관계없이 보이지 않는다.

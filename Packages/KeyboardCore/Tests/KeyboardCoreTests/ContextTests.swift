@@ -132,6 +132,44 @@ func convertsAndUndoesWithLateContext(lag: Int) {
     #expect(quick.field.text == "abcㄴ")
 }
 
+/// 두 번 누르기 간격(0.45초)은 늦은 문맥을 받는 시간(0.3초)보다 길 수 있다. 그 사이에 눌러도 합친다.
+@MainActor @Test func longDoubleTapBeyondStaleWindow() {
+    for (name, field, head) in [("문맥", SlowField("네 "), "네 "), ("문맥 없음", SlowField("네 ", hidesContext: true), "네 ")] {
+        for (keys, text) in [("q", "ㅃ"), ("dlt", "있")] {
+            field.replace(head)
+            let rig = Rig(field)
+            rig.session.doubleTapEnabled = true
+            rig.session.doubleTapWindow = DoubleTapInterval.long.seconds
+            rig.type(keys)
+            rig.type(String(keys.last!), interval: 0.4)
+            #expect(rig.field.text == head + text, "\(name): \(keys)")
+        }
+    }
+    // 그 사이에 보내기로 비워진 칸에는 앞 누름을 잇지 않는다.
+    let sent = Rig(SlowField())
+    sent.session.doubleTapEnabled = true
+    sent.session.doubleTapWindow = DoubleTapInterval.long.seconds
+    sent.type("q")
+    sent.field.replace("")
+    sent.type("q", interval: 0.4)
+    #expect(sent.field.text == "ㅂ")
+}
+
+/// 키보다 문맥이 0.3초 넘게 늦는 칸은 간격 설정과 관계없이 조합이 끊긴다(원래 있던 한계).
+@MainActor @Test func lateContextBeyondStaleWindowBreaksComposition() {
+    let plain = Rig(SlowField("네 ", lag: 1))
+    plain.type("g")
+    plain.type("k", interval: 0.4)
+    #expect(plain.field.text == "네 ㅎㅏ")
+
+    let tapped = Rig(SlowField("네 ", lag: 1))
+    tapped.session.doubleTapEnabled = true
+    tapped.session.doubleTapWindow = DoubleTapInterval.long.seconds
+    tapped.type("q")
+    tapped.type("q", interval: 0.4)
+    #expect(tapped.field.text == "네 ㅂㅂ")
+}
+
 @MainActor @Test func newlineAfterConversionIsInsertedSeparately() {
     let rig = Rig(SlowField(), .english)
     rig.type("dkssud\n")

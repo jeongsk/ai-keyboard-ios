@@ -258,6 +258,7 @@ final class KeyboardViewController: UIInputViewController {
         if SharedSettings.slideTyping { loadSlideEngine() } else { slideEngine = nil }
         keyboard.slideEnabled = slideEngine != nil && !plain && emojiQuery == nil
         session.doubleTapEnabled = SharedSettings.doubleTap
+        session.doubleTapWindow = SharedSettings.doubleTapInterval.seconds
         keyboard.longPressEnabled = SharedSettings.longPress
         keyboard.showsHints = SharedSettings.longPressHints
         session.conversionEnabled = SharedSettings.autoConvert && correctable
@@ -523,6 +524,7 @@ final class KeyboardViewController: UIInputViewController {
         query.correctionEnabled = false
         query.suggestionsEnabled = false
         query.doubleTapEnabled = SharedSettings.doubleTap
+        query.doubleTapWindow = SharedSettings.doubleTapInterval.seconds
         query.koreanWeight = session.koreanWeight
         emojiQuery = query
         let bar = EmojiSearchBar()

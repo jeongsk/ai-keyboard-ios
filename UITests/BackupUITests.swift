@@ -44,7 +44,7 @@ final class BackupUITests: XCTestCase {
     private func file(version: Int = 1, phrases: Int = 1, learned: Bool = true) throws -> String {
         var json: [String: Any] = [
             "format": "ai-keyboard-backup", "version": version, "createdAt": "2026-12-26T00:00:00Z", "appVersion": "1.9.0",
-            "settings": ["slideTyping": true, "theme": "navy", "hapticStrength": 9, "autoClips": true, "aiStub": "가짜"],
+            "settings": ["slideTyping": true, "theme": "navy", "hapticStrength": 9, "doubleTapInterval": 2, "autoClips": true, "aiStub": "가짜"],
             "dictionary": ["words": ["코덱스"], "shortcuts": ["ㅈㅅ": "죄송합니다"]],
             "exceptions": ["gksrmf"],
             "phrases": (0..<phrases).map { ["id": UUID().uuidString, "title": "문구\($0)", "text": "내용 \($0)"] },
@@ -64,6 +64,7 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(element("confirmImport").waitForExistence(timeout: 5))
         XCTAssertTrue(element("change-slideTyping").exists)
         XCTAssertTrue(element("change-theme").exists)
+        XCTAssertTrue(element("change-doubleTapInterval").exists)
         // 범위를 벗어난 값과 받지 않는 이름은 보이지 않는다.
         for key in ["hapticStrength", "autoClips", "aiStub"] { XCTAssertFalse(element("change-\(key)").exists, key) }
         XCTAssertEqual(element("dictionarySummary").label, "단어 1개, 줄임말 1개, 예외 단어 1개를 더합니다.")
@@ -114,6 +115,15 @@ final class BackupUITests: XCTestCase {
         app.openPhrases()
         XCTAssertTrue(app.staticTexts["원래"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["문구0"].exists)
+    }
+
+    func testUnknownDoubleTapIntervalIsIgnored() throws {
+        let content = try file().replacingOccurrences(of: "\"doubleTapInterval\":2", with: "\"doubleTapInterval\":3")
+        XCTAssertTrue(content.contains("\"doubleTapInterval\":3"))
+        launch(["-reset", "-importBackup", content])
+        open("backup")
+        XCTAssertTrue(element("change-slideTyping").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("change-doubleTapInterval").exists)
     }
 
     func testDamagedPhrasesStopTheBackup() {

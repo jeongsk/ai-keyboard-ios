@@ -60,6 +60,43 @@ final class DoubleTapUITests: XCTestCase {
         XCTAssertEqual(value, "얘기 세계 ")
     }
 
+    /// 간격 단계는 켰을 때만 보이고 고른 값이 남는다. 간격 자체는 KeyboardCore 시험이 잰다.
+    func testIntervalPickerIsSavedAndHidden() {
+        app = XCUIApplication()
+        app.launchArguments = ["-reset"]
+        app.launch()
+        let toggle = app.switches["doubleTap"].firstMatch
+        let picker = app.segmentedControls["doubleTapInterval"]
+        func scrollToToggle() {
+            for _ in 0..<5 where !toggle.isHittable { app.swipeUp(velocity: .slow) }
+        }
+        scrollToToggle()
+        XCTAssertFalse(picker.exists)
+        toggle.switches.firstMatch.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 3), app.debugDescription)
+        if !picker.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(picker.buttons["보통"].isSelected)
+        picker.buttons["길게"].tap()
+        XCTAssertTrue(picker.buttons["길게"].isSelected)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "double-tap-interval"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        scrollToToggle()
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        XCTAssertTrue(picker.buttons["길게"].isSelected)
+        toggle.switches.firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 3))
+
+        app.terminate()
+        app.launchArguments = ["-reset"]
+        app.launch()
+    }
+
     func testOffByDefault() {
         start(on: false)
         app.keys["q"].doubleTap()

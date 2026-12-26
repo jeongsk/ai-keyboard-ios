@@ -9,7 +9,7 @@ struct AIKeyboardApp: App {
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey, SharedSettings.emojiHintsKey,
-                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey,
+                        SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey, SharedSettings.doubleTapIntervalKey,
                         SharedSettings.longPressKey, SharedSettings.longPressHintsKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
                         SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
@@ -65,6 +65,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.emojiHintsKey, store: SharedSettings.defaults) private var emojiHints = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
     @AppStorage(SharedSettings.doubleTapKey, store: SharedSettings.defaults) private var doubleTap = false
+    @AppStorage(SharedSettings.doubleTapIntervalKey, store: SharedSettings.defaults) private var doubleTapInterval = DoubleTapInterval.medium
     @AppStorage(SharedSettings.longPressKey, store: SharedSettings.defaults) private var longPress = true
     @AppStorage(SharedSettings.longPressHintsKey, store: SharedSettings.defaults) private var longPressHints = true
     @AppStorage(SharedSettings.slideTypingKey, store: SharedSettings.defaults) private var slideTyping = false
@@ -126,8 +127,15 @@ struct ContentView: View {
                 Section {
                     Toggle("두 번 눌러 쌍자음·ㅒ·ㅖ", isOn: $doubleTap)
                         .accessibilityIdentifier("doubleTap")
+                    if doubleTap {
+                        Picker("두 번 누르기 간격", selection: $doubleTapInterval) {
+                            ForEach(DoubleTapInterval.allCases, id: \.self) { Text($0.title) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("doubleTapInterval")
+                    }
                 } footer: {
-                    Text("ㅂ, ㅈ, ㄷ, ㄱ, ㅅ을 빠르게 두 번 누르면 ㅃ, ㅉ, ㄸ, ㄲ, ㅆ이 되고, ㅐ와 ㅔ는 ㅒ와 ㅖ가 됩니다. ‘학교’처럼 같은 자음이 이어지는 말은 단어 사전으로 가려 그대로 둡니다. 잘못 바뀌면 조금 천천히 눌러 주세요.")
+                    Text("ㅂ, ㅈ, ㄷ, ㄱ, ㅅ을 빠르게 두 번 누르면 ㅃ, ㅉ, ㄸ, ㄲ, ㅆ이 되고, ㅐ와 ㅔ는 ㅒ와 ㅖ가 됩니다. ‘학교’처럼 같은 자음이 이어지는 말은 단어 사전으로 가려 그대로 둡니다. 잘못 바뀌면 조금 천천히 누르거나 간격을 짧게 고르세요.")
                 }
                 Section {
                     Toggle("슬라이드 입력", isOn: $slideTyping)
