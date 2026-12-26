@@ -165,6 +165,7 @@ final class LongPressUITests: XCTestCase {
                 field.tap()
                 XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 10))
                 sleep(1)
+                try checkAppearance(dark: dark)
                 let name = "\(theme)-\(dark ? "dark" : "light")"
                 if !["ㅂ", "ㅃ"].contains(app.keys["q"].label) { app.keys["language"].tap() }
                 usleep(500_000)

@@ -44,6 +44,30 @@ public enum AIOutput: Sendable {
         return text
     }
 
+    /// 답장 후보를 한 줄에 하나씩 나눈다. 모델이 붙인 번호, 글머리표, 따옴표는 떼고 최대 셋만 쓴다.
+    /// 받은 메시지를 그대로 되풀이한 줄은 버린다.
+    public static func replies(_ output: String, to message: String) throws(AIError) -> [String] {
+        let original = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        var found: [String] = []
+        for line in output.split(whereSeparator: isLineBreak) {
+            var text = line.trimmingCharacters(in: .whitespaces)
+            // "3시에 봐"처럼 숫자로 시작하는 답은 두고, 뒤에 공백이 있는 "1. " "2) " "- "만 뗀다.
+            if let marker = text.prefixMatch(of: /(?:[1-9][.)]|[-*•])\s+/) {
+                text = String(text[marker.range.upperBound...])
+            }
+            for (open, close) in quotePairs where text.count > 2 && text.first == open && text.last == close {
+                text = String(text.dropFirst().dropLast())
+                break
+            }
+            guard text.contains(where: { $0.isLetter || $0.isNumber || $0.unicodeScalars.contains { $0.properties.isEmoji } }),
+                  text != original, !found.contains(text) else { continue }
+            found.append(text)
+            if found.count == 3 { break }
+        }
+        guard !found.isEmpty else { throw .emptyResult }
+        return found
+    }
+
     private static func isLineBreak(_ character: Character) -> Bool {
         character == "\n" || character == "\r" || character == "\r\n"
     }

@@ -61,6 +61,7 @@ enum SharedSettings {
     static let aiEngineRefineKey = "aiEngineRefine"
     static let aiEngineToneKey = "aiEngineTone"
     static let aiEngineTranslateKey = "aiEngineTranslate"
+    static let aiEngineReplyKey = "aiEngineReply"
     static let aiModelKey = "aiModel"
     #if DEBUG
     static let aiStubKey = "aiStub"
@@ -107,6 +108,8 @@ enum SharedSettings {
     static var aiEngineRefine: AIEngine { engine(aiEngineRefineKey) }
     static var aiEngineTone: AIEngine { engine(aiEngineToneKey) }
     static var aiEngineTranslate: AIEngine { engine(aiEngineTranslateKey) }
+    /// Apple 모델은 받은 질문을 되풀이해 답장만 OpenRouter가 기본이다.
+    static var aiEngineReply: AIEngine { engine(aiEngineReplyKey, default: .openRouter) }
 
     static var aiModel: String {
         get {
@@ -121,6 +124,7 @@ enum SharedSettings {
         case .refine: aiEngineRefine
         case .tone: aiEngineTone
         case .translate: aiEngineTranslate
+        case .reply: aiEngineReply
         }
     }
 
@@ -142,9 +146,9 @@ enum SharedSettings {
         defaults.object(forKey: key) as? Bool ?? value
     }
 
-    private static func engine(_ key: String) -> AIEngine {
-        guard let raw = defaults.string(forKey: key) else { return .apple }
-        return AIEngine(rawValue: raw) ?? .apple
+    private static func engine(_ key: String, default value: AIEngine = .apple) -> AIEngine {
+        guard let raw = defaults.string(forKey: key) else { return value }
+        return AIEngine(rawValue: raw) ?? value
     }
 
     static var exceptions: [String] {

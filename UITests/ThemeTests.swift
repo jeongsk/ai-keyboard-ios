@@ -21,7 +21,9 @@ final class ThemeTests: XCTestCase {
         // 앱만 밝게 강제하면 키 배경이 흰색이라 밝다.
         XCTAssertGreaterThanOrEqual(try keyBrightness(launch: ["-reset", "-forceLight"]), 0.95)
         // 강제하지 않으면 시스템을 따라 어두워진다.
-        XCTAssertLessThan(try keyBrightness(launch: ["-reset"]), 0.5)
+        let brightness = try keyBrightness(launch: ["-reset"])
+        try checkAppearance(dark: true)
+        XCTAssertLessThan(brightness, 0.5)
     }
 
     /// 앱을 띄워 sample 칸을 누르고, q 키 왼쪽 위 안쪽 픽셀의 밝기를 잰다.

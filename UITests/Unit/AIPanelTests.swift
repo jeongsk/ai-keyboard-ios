@@ -127,6 +127,8 @@ final class AIPanelTests: XCTestCase {
         XCTAssertEqual((find("ai-refine") as? UIButton)?.title(for: .normal), "다듬기")
         XCTAssertEqual((find("ai-tones") as? UIButton)?.title(for: .normal), "말투")
         XCTAssertEqual((find("ai-translate") as? UIButton)?.title(for: .normal), "번역")
+        XCTAssertEqual((find("ai-reply") as? UIButton)?.title(for: .normal), "답장")
+        XCTAssertEqual(frameInView("ai-reply")?.maxX ?? -1, 398, accuracy: 0.01)
         XCTAssertTrue(accessibilityIDs().contains("r"))
         XCTAssertTrue(accessibilityIDs().contains("ai-refine"))
 
@@ -138,6 +140,9 @@ final class AIPanelTests: XCTestCase {
         XCTAssertEqual((find("ai-tone-1") as? UIButton)?.title(for: .normal), "친근하게")
         XCTAssertEqual((find("ai-tone-2") as? UIButton)?.title(for: .normal), "짧게")
         XCTAssertTrue(accessibilityIDs().contains("ai-tone-2"))
+        XCTAssertFalse(shows("ai-reply"))
+        XCTAssertFalse(accessibilityIDs().contains("ai-reply"))
+        XCTAssertEqual(frameInView("ai-tone-2")?.maxX ?? -1, 398, accuracy: 0.01)
         XCTAssertTrue(accessibilityIDs().contains("r"))
     }
 
@@ -183,6 +188,42 @@ final class AIPanelTests: XCTestCase {
         XCTAssertTrue(ids.contains("ai-retry"))
         XCTAssertFalse(ids.contains("r"))
         XCTAssertFalse(ids.contains("space"))
+    }
+
+    func testPasteStateAsksForMessage() {
+        view.ai = .paste()
+        view.layoutIfNeeded()
+        XCTAssertTrue(shows("ai-paste"))
+        XCTAssertFalse(shows("ai-retry"))
+        XCTAssertFalse(accessibilityIDs().contains("r"))
+        view.ai = .loading(title: "답장")
+        XCTAssertFalse(shows("ai-paste"))
+    }
+
+    /// 긴 후보도 줄이지 않고 다 보이고, 넘치면 밀어서 본다.
+    func testRepliesShowWholeTextAndPick() throws {
+        let long = String(repeating: "내일은 조금 어려울 것 같아요. ", count: 6)
+        var picked: [AIBarAction] = []
+        view.onAI = { picked.append($0) }
+        for width in [320.0, 402.0] {
+            view.frame = CGRect(x: 0, y: 0, width: width, height: KeyboardView.height)
+            view.ai = .replies(["네", long, "몇 시예요?"])
+            view.layoutIfNeeded()
+            let button = try XCTUnwrap(find("ai-reply-1") as? UIButton)
+            let label = try XCTUnwrap(button.titleLabel)
+            let needed = label.sizeThatFits(CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+            XCTAssertLessThanOrEqual(needed.height, label.bounds.height + 1, "\(width)")
+            let scroll = try XCTUnwrap(find("ai-replies") as? UIScrollView)
+            XCTAssertGreaterThanOrEqual(scroll.contentSize.height, find("ai-reply-2")!.frame.maxY - 1)
+            XCTAssertGreaterThanOrEqual(find("ai-reply-0")!.frame.height, 44)
+            view.ai = .hidden
+        }
+        view.ai = .replies(["네"])
+        view.layoutIfNeeded()
+        XCTAssertFalse(shows("ai-reply-1"))
+        XCTAssertTrue(accessibilityIDs().contains("ai-reply-0"))
+        (find("ai-reply-0") as? UIButton)?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(picked, [.pick(0)])
     }
 
     func testRefinePreviewMarksOnlyChangedWords() throws {

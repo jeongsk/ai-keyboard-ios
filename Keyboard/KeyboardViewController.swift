@@ -53,6 +53,8 @@ final class KeyboardViewController: UIInputViewController {
     private var aiTarget: InputSession.RewriteTarget?
     private var aiResult: String?
     private var aiLastTask: AITask?
+    /// 답장할 받은 메시지. 화면을 닫거나 답장을 넣으면 지운다.
+    private var aiMessage: String?
     /// 파일 읽기·쓰기는 키 입력 밖에서 차례대로 한다.
     private let storeQueue = DispatchQueue(label: "user-store", qos: .utility)
     /// 커서를 뺐다 되돌리는 동안 문맥이 잠시 옛 값으로 보일 수 있다.
@@ -832,6 +834,7 @@ final class KeyboardViewController: UIInputViewController {
         aiTarget = nil
         aiResult = nil
         aiLastTask = nil
+        aiMessage = nil
     }
 
     private func dismissAI() {
@@ -865,9 +868,73 @@ final class KeyboardViewController: UIInputViewController {
             startAI(.translate)
         case .retry:
             guard let task = aiLastTask else { return }
-            startAI(task)
+            if task != .reply { startAI(task) } else if let aiMessage { suggestReplies(to: aiMessage) } else { openReply() }
         case .apply:
             applyAI()
+        case .reply:
+            openReply()
+        case .pasted(let text):
+            guard aiAllowed, aiLastTask == .reply else { return }
+            guard let text, ClipStore.rejection(text) != .blank else {
+                keyboard.ai = .paste(notice: "글만 쓸 수 있어요. 받은 메시지를 복사한 뒤 다시 눌러 주세요.")
+                return
+            }
+            guard ClipStore.rejection(text) != .looksLikeCode else {
+                keyboard.ai = .paste(notice: "인증번호일 수 있어 보내지 않았어요. 받은 메시지를 복사한 뒤 다시 눌러 주세요.")
+                return
+            }
+            suggestReplies(to: text)
+        case .pick(let index):
+            guard aiAllowed, !settling, case .replies(let replies) = keyboard.ai, replies.indices.contains(index) else { return }
+            dismissAI()
+            insertPhrase(replies[index])
+        }
+    }
+
+    // MARK: - 답장
+
+    /// 메시지를 받기 전에, 쓸 수 없는 상태면 이유부터 알린다.
+    private func openReply() {
+        cancelAI()
+        guard aiAllowed else {
+            syncAI()
+            return
+        }
+        aiLastTask = .reply
+        guard hasFullAccess else {
+            keyboard.ai = .failed(title: AITask.reply.title,
+                                  message: "답장을 쓰려면 복사한 메시지를 받아야 해요. 설정에서 ‘전체 접근 허용’을 켜 주세요.")
+            return
+        }
+        guard AIService.isReady(SharedSettings.aiEngineReply) else {
+            keyboard.ai = .failed(title: AITask.reply.title,
+                                  message: "답장은 OpenRouter를 써요. 앱의 AI 설정에서 API 키를 입력하거나, 답장을 Apple Intelligence로 바꿔 주세요.")
+            return
+        }
+        keyboard.ai = .paste()
+    }
+
+    private func suggestReplies(to message: String) {
+        aiTask?.cancel()
+        aiRequestID &+= 1
+        let request = aiRequestID
+        aiMessage = message
+        aiLastTask = .reply
+        keyboard.ai = .loading(title: AITask.reply.title)
+        let engine = SharedSettings.aiEngineReply
+        let fullAccess = hasFullAccess
+        aiTask = Task { [weak self] in
+            do {
+                let output = try await AIService.run(task: .reply, input: message, engine: engine, hasFullAccess: fullAccess)
+                let replies = try AIOutput.replies(output, to: message)
+                guard let self, request == aiRequestID, aiAllowed else { return }
+                aiTask = nil
+                keyboard.ai = .replies(replies)
+            } catch is CancellationError {
+                // 취소는 조용히 넘긴다.
+            } catch {
+                self?.failAI(error, task: .reply, request: request)
+            }
         }
     }
 
@@ -986,6 +1053,8 @@ final class KeyboardViewController: UIInputViewController {
             keyboard.ai = .hidden
             return
         }
+        // 답장은 글 칸의 글을 고치지 않는다.
+        guard aiLastTask != .reply else { return }
         if let target = aiTarget {
             guard aiTargetStillMatches(target) else {
                 dismissAI()

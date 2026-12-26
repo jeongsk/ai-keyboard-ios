@@ -7,6 +7,7 @@ struct AISettingsView: View {
     @AppStorage(SharedSettings.aiEngineRefineKey, store: SharedSettings.defaults) private var refineEngine = AIEngine.apple.rawValue
     @AppStorage(SharedSettings.aiEngineToneKey, store: SharedSettings.defaults) private var toneEngine = AIEngine.apple.rawValue
     @AppStorage(SharedSettings.aiEngineTranslateKey, store: SharedSettings.defaults) private var translateEngine = AIEngine.apple.rawValue
+    @AppStorage(SharedSettings.aiEngineReplyKey, store: SharedSettings.defaults) private var replyEngine = AIEngine.openRouter.rawValue
     @AppStorage(SharedSettings.aiModelKey, store: SharedSettings.defaults) private var model = OpenRouterClient.defaultModel
     @State private var keyInput = ""
     @State private var hasKey = false
@@ -31,7 +32,7 @@ struct AISettingsView: View {
             } footer: {
                 Text("끄면 키보드의 AI 버튼이 사라집니다.")
             }
-            Section("기능별 AI") {
+            Section {
                 Picker("다듬기", selection: $refineEngine) {
                     ForEach(AIEngine.allCases, id: \.self) { engine in
                         Text(engine.title).tag(engine.rawValue)
@@ -50,6 +51,16 @@ struct AISettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("aiEngineTranslate")
+                Picker("답장", selection: $replyEngine) {
+                    ForEach(AIEngine.allCases, id: \.self) { engine in
+                        Text(engine.title).tag(engine.rawValue)
+                    }
+                }
+                .accessibilityIdentifier("aiEngineReply")
+            } header: {
+                Text("기능별 AI")
+            } footer: {
+                Text("답장은 받은 메시지를 복사하고 키보드의 AI › 답장에서 ‘붙여넣기’를 누르면 최대 3개를 제안합니다. ‘전체 접근 허용’이 필요합니다. Apple Intelligence는 받은 질문을 되풀이하는 일이 있어 OpenRouter가 기본입니다.")
             }
             Section {
                 SecureField("OpenRouter API 키", text: $keyInput)
@@ -105,7 +116,7 @@ struct AISettingsView: View {
             } header: {
                 Text("OpenRouter")
             } footer: {
-                Text("OpenRouter를 고르면 버튼을 눌렀을 때 고칠 글이 OpenRouter와 모델 제공사로 전송되고 유료입니다. 글을 보관하지 않는 제공사만 쓰도록 요청합니다. OpenRouter를 쓰려면 설정에서 ‘전체 접근 허용’이 필요합니다. Apple Intelligence는 기기 안에서 처리합니다. API 키는 이 기기의 키체인에만 저장합니다. 키를 확인할 때는 키만 OpenRouter로 보내며 비용이 들지 않습니다.")
+                Text("OpenRouter를 고르면 버튼을 눌렀을 때 고칠 글이, 답장은 붙여 넣은 상대방의 메시지가 OpenRouter와 모델 제공사로 전송되고 유료입니다. 글을 보관하지 않는 제공사만 쓰도록 요청합니다. OpenRouter를 쓰려면 설정에서 ‘전체 접근 허용’이 필요합니다. Apple Intelligence는 기기 안에서 처리합니다. API 키는 이 기기의 키체인에만 저장합니다. 키를 확인할 때는 키만 OpenRouter로 보내며 비용이 들지 않습니다.")
             }
             Section {
                 NavigationLink("OpenRouter 사용량") { OpenRouterUsageView() }

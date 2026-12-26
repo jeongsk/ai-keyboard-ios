@@ -14,7 +14,7 @@ struct AIKeyboardApp: App {
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
                         SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
-                        SharedSettings.aiEngineTranslateKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
+                        SharedSettings.aiEngineTranslateKey, SharedSettings.aiEngineReplyKey, SharedSettings.aiModelKey, SharedSettings.aiStubKey] {
                 SharedSettings.defaults.removeObject(forKey: key)
             }
             SharedSettings.userStore.save(UserDictionary())
@@ -26,7 +26,8 @@ struct AIKeyboardApp: App {
         SharedSettings.applyThemeArguments(arguments)
         // 시험용 AI 결과. "-aiStub" 바로 뒤 값을 쓴다.
         if let index = arguments.firstIndex(of: "-aiStub"), index + 1 < arguments.count {
-            SharedSettings.aiStub = arguments[index + 1]
+            // 실행 인자는 줄바꿈에서 잘려 "\\n"으로 적어 받는다.
+            SharedSettings.aiStub = arguments[index + 1].replacing("\\n", with: "\n")
         }
         #endif
     }

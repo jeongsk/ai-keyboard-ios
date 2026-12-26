@@ -4,6 +4,14 @@ import FoundationModels
 
 /// AI 요청을 한 엔진으로만 실행한다. 실패해도 다른 엔진으로 몰래 넘기지 않는다.
 enum AIService {
+    /// 요청을 보내기 전에 알 수 있는 준비 상태. OpenRouter는 키가 있어야 한다.
+    static func isReady(_ engine: AIEngine) -> Bool {
+        #if DEBUG
+        if SharedSettings.aiStub != nil { return true }
+        #endif
+        return engine != .openRouter || KeychainStore.readOpenRouterKey()?.isEmpty == false
+    }
+
     static func run(task: AITask, input: String, engine: AIEngine, hasFullAccess: Bool) async throws -> String {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.emptyInput }
         guard input.count <= AIOutput.inputLimit else { throw AIError.inputTooLong }

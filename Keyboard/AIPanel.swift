@@ -1,5 +1,6 @@
 import KeyboardCore
 import UIKit
+import UniformTypeIdentifiers
 
 // AI 줄의 상태와 누른 동작. 화면은 상태만 그리고 요청·글 처리는 컨트롤러가 한다.
 enum AIBarState: Equatable {
@@ -11,17 +12,23 @@ enum AIBarState: Equatable {
     /// `original`이 있으면 원문과 달라진 낱말을 표시한다(다듬기). 말투·번역은 거의 다 바뀌어 표시하지 않는다.
     case preview(title: String, text: String, original: String? = nil)
     case failed(title: String, message: String)
+    /// 답장: 받은 메시지를 iOS ‘붙여넣기’ 단추로 받기를 기다린다. `notice`는 못 받은 이유.
+    case paste(notice: String? = nil)
+    /// 답장 후보. 누르면 커서 자리에 넣는다.
+    case replies([String])
 }
 
 enum AIBarAction: Equatable {
     case open, close, refine, tones, tone(Int), translate, retry, apply
+    /// 답장을 고름, 붙여넣기 단추로 받은 메시지(글이 아니면 nil), 고른 후보.
+    case reply, pasted(String?), pick(Int)
 }
 
 extension AIBarState {
     /// 자판 자리를 패널로 덮는 상태인지.
     var coversKeyboard: Bool {
         switch self {
-        case .loading, .preview, .failed: true
+        case .loading, .preview, .failed, .paste, .replies: true
         default: false
         }
     }
@@ -29,7 +36,7 @@ extension AIBarState {
     /// 추천 줄 대신 AI 줄을 보여 주는 상태인지.
     var hidesSuggestionBar: Bool {
         switch self {
-        case .menu, .tones, .loading, .preview, .failed: true
+        case .menu, .tones, .loading, .preview, .failed, .paste, .replies: true
         default: false
         }
     }
@@ -50,7 +57,7 @@ final class AIPanel: UIView {
     private let openButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
     private var choiceButtons: [UIButton] = []
-    private var choiceActions: [AIBarAction] = [.refine, .tones, .translate]
+    private var choiceActions: [AIBarAction] = []
     private var dividers: [UIView] = []
     private let titleLabel = UILabel()
     private let retryButton = UIButton(type: .system)
@@ -62,6 +69,10 @@ final class AIPanel: UIView {
     private let resultView = UITextView(usingTextLayoutManager: false)
     private let applyButton = UIButton(type: .system)
     private let errorLabel = UILabel()
+    /// 답장을 처음 쓸 때 만든다.
+    private var pasteControl: UIPasteControl?
+    private let replyScroll = UIScrollView()
+    private let replyStack = UIStackView()
 
     init() {
         super.init(frame: .zero)
@@ -84,7 +95,7 @@ final class AIPanel: UIView {
         closeButton.addAction(UIAction { [weak self] _ in self?.onAction?(.close) }, for: .touchUpInside)
         addSubview(closeButton)
 
-        for index in 0..<3 {
+        for index in 0..<4 {
             let button = UIButton(type: .system)
             button.titleLabel?.font = .systemFont(ofSize: 17)
             button.titleLabel?.lineBreakMode = .byTruncatingMiddle
@@ -96,7 +107,7 @@ final class AIPanel: UIView {
             addSubview(button)
             choiceButtons.append(button)
         }
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             let line = UIView()
             line.backgroundColor = .themeSeparator
             addSubview(line)
@@ -172,6 +183,23 @@ final class AIPanel: UIView {
         errorLabel.isAccessibilityElement = true
         coverView.addSubview(errorLabel)
 
+        replyScroll.topEdgeEffect.isHidden = true
+        replyScroll.bottomEdgeEffect.isHidden = true
+        replyScroll.accessibilityIdentifier = "ai-replies"
+        replyStack.axis = .vertical
+        replyStack.spacing = 6
+        replyStack.translatesAutoresizingMaskIntoConstraints = false
+        replyScroll.addSubview(replyStack)
+        let content = replyScroll.contentLayoutGuide
+        NSLayoutConstraint.activate([
+            replyStack.topAnchor.constraint(equalTo: content.topAnchor),
+            replyStack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            replyStack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            replyStack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            replyStack.widthAnchor.constraint(equalTo: replyScroll.frameLayoutGuide.widthAnchor),
+        ])
+        coverView.addSubview(replyScroll)
+
         applyState()
     }
 
@@ -185,19 +213,26 @@ final class AIPanel: UIView {
         case .button:
             [openButton]
         case .menu, .tones:
-            [closeButton] + choiceButtons
+            [closeButton] + choiceButtons.filter { !$0.isHidden }
         case .loading:
             [closeButton, titleLabel, loadingLabel]
         case .preview:
             [closeButton, titleLabel, retryButton, resultView, applyButton]
         case .failed:
             [closeButton, titleLabel, retryButton, errorLabel]
+        case .paste:
+            [closeButton, titleLabel, errorLabel] + (pasteControl.map { [$0] } ?? [])
+        case .replies:
+            [closeButton, titleLabel, retryButton] + replyStack.arrangedSubviews
         }
     }
 
     private func configureChoices(_ items: [(id: String, title: String, action: AIBarAction)]) {
         choiceActions = items.map(\.action)
         for (index, button) in choiceButtons.enumerated() {
+            button.isHidden = index >= items.count
+            dividers[index].isHidden = button.isHidden
+            guard index < items.count else { continue }
             let item = items[index]
             button.setTitle(item.title, for: .normal)
             button.accessibilityIdentifier = item.id
@@ -221,6 +256,9 @@ final class AIPanel: UIView {
         applyButton.isHidden = true
         errorLabel.isHidden = true
         retryButton.isHidden = true
+        pasteControl?.isHidden = true
+        replyScroll.isHidden = true
+        for view in replyStack.arrangedSubviews { view.removeFromSuperview() }
 
         openButton.isHidden = state != .button
         let showsChoices = state == .menu || state == .tones
@@ -236,7 +274,8 @@ final class AIPanel: UIView {
         case .menu:
             configureChoices([("ai-refine", "다듬기", .refine),
                               ("ai-tones", "말투", .tones),
-                              ("ai-translate", "번역", .translate)])
+                              ("ai-translate", "번역", .translate),
+                              ("ai-reply", "답장", .reply)])
         case .tones:
             configureChoices([("ai-tone-0", "정중하게", .tone(0)),
                               ("ai-tone-1", "친근하게", .tone(1)),
@@ -266,6 +305,76 @@ final class AIPanel: UIView {
             errorLabel.text = message
             errorLabel.accessibilityLabel = message
             errorLabel.isHidden = false
+        case .paste(let notice):
+            titleLabel.text = "답장"
+            titleLabel.accessibilityLabel = "답장"
+            let message = notice ?? "받은 메시지를 복사한 뒤 ‘붙여넣기’를 누르면 답장을 제안해요."
+            errorLabel.text = message
+            errorLabel.accessibilityLabel = message
+            errorLabel.isHidden = false
+            showPasteControl()
+            if let notice { UIAccessibility.post(notification: .announcement, argument: notice) }
+        case .replies(let replies):
+            titleLabel.text = "답장"
+            titleLabel.accessibilityLabel = "답장"
+            retryButton.isHidden = false
+            for (index, reply) in replies.enumerated() { replyStack.addArrangedSubview(replyButton(reply, index)) }
+            replyScroll.isHidden = false
+            replyScroll.setContentOffset(.zero, animated: false)
+        }
+    }
+
+    /// iOS가 그리는 단추라 허용할지 묻지 않고, 누를 때만 복사한 글이 온다.
+    private func showPasteControl() {
+        if pasteControl == nil {
+            let configuration = UIPasteControl.Configuration()
+            configuration.displayMode = .iconAndLabel
+            configuration.cornerStyle = .capsule
+            let control = UIPasteControl(configuration: configuration)
+            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.text.identifier])
+            control.target = self
+            control.accessibilityIdentifier = "ai-paste"
+            coverView.addSubview(control)
+            pasteControl = control
+        }
+        pasteControl?.isHidden = false
+    }
+
+    /// 넣기 전에 다 읽을 수 있게 줄이지 않고 전부 보인다.
+    private func replyButton(_ text: String, _ index: Int) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.attributedTitle = AttributedString(text, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 17)]))
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.baseForegroundColor = .aiText
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 13, leading: 12, bottom: 13, trailing: 12)
+        configuration.background.backgroundColor = .key
+        configuration.background.cornerRadius = 9
+        let button = UIButton(configuration: configuration)
+        button.contentHorizontalAlignment = .leading
+        button.accessibilityIdentifier = "ai-reply-\(index)"
+        button.accessibilityLabel = text
+        button.addAction(UIAction { [weak self] _ in self?.onAction?(.pick(index)) }, for: .touchUpInside)
+        return button
+    }
+
+    override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+        if case .paste = state { true } else { false }
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard case .paste = state else { return }
+        // 암호 관리 앱이 숨기라고 한 글은 읽지 않는다.
+        guard let item = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }),
+              !item.registeredTypeIdentifiers.contains("org.nspasteboard.ConcealedType") else {
+            onAction?(.pasted(nil))
+            return
+        }
+        _ = item.loadObject(ofClass: String.self) { [weak self] text, _ in
+            Task { @MainActor in
+                // 그 사이 닫았으면 보내지 않는다.
+                guard let self, self.window != nil, case .paste = self.state else { return }
+                self.onAction?(.pasted(text))
+            }
         }
     }
 
@@ -294,7 +403,7 @@ final class AIPanel: UIView {
 
         let showsChoices = state == .menu || state == .tones
         if showsChoices {
-            let cell = width / 4
+            let cell = width / CGFloat(choiceActions.count + 1)
             closeButton.frame = CGRect(x: 4, y: 6, width: cell - 8, height: 38)
             for (index, button) in choiceButtons.enumerated() {
                 button.frame = CGRect(x: CGFloat(index + 1) * cell + 4, y: 6, width: cell - 8, height: 38)
@@ -320,6 +429,12 @@ final class AIPanel: UIView {
         resultCard.frame = CGRect(x: margin, y: 4, width: cw - margin * 2, height: max(40, applyButton.frame.minY - 8))
         resultView.frame = resultCard.bounds.insetBy(dx: 10, dy: 10)
         errorLabel.frame = CGRect(x: 20, y: 20, width: cw - 40, height: max(0, ch - 40))
+        if case .paste = state, let pasteControl {
+            let size = CGSize(width: max(140, pasteControl.intrinsicContentSize.width), height: 44)
+            pasteControl.frame = CGRect(x: (cw - size.width) / 2, y: ch / 2 + 8, width: size.width, height: size.height)
+            errorLabel.frame = CGRect(x: 20, y: 8, width: cw - 40, height: max(0, pasteControl.frame.minY - 16))
+        }
+        replyScroll.frame = CGRect(x: margin, y: 4, width: cw - margin * 2, height: max(0, ch - 14))
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

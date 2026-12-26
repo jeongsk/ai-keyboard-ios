@@ -30,7 +30,9 @@ final class ThemePickerUITests: XCTestCase {
         // 테마는 그대로 두고 시스템만 어둡게 바꾼다.
         app.swipeDown(velocity: .fast)
         XCUIDevice.shared.appearance = .dark
-        XCTAssertEqual(try keyColor(), [0x46, 0x3B, 0x2D])
+        let darkColor = try keyColor()
+        try checkAppearance(dark: true)
+        XCTAssertEqual(darkColor, [0x46, 0x3B, 0x2D])
         app.swipeDown(velocity: .fast)
         XCUIDevice.shared.appearance = .light
         try choose("standard")
