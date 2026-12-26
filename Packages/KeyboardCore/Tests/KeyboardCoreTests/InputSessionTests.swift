@@ -322,6 +322,36 @@ private func doubleTapRig() -> Rig {
 }
 
 @MainActor
+@Test func doubleTapWindowFollowsInterval() {
+    #expect(DoubleTapInterval.allCases.map(\.seconds) == [0.2, 0.3, 0.45])
+    for level in DoubleTapInterval.allCases {
+        for (gap, inside) in [(level.seconds - 0.01, true), (level.seconds + 0.01, false)] {
+            // 쌍자음, ㅒ, 받침 자리의 쌍자음.
+            for (head, key, merged, split) in [("", "q", "ㅃ", "ㅂㅂ"), ("d", "o", "얘", "애ㅐ"), ("dl", "t", "있", "잇ㅅ")] {
+                let rig = doubleTapRig()
+                rig.session.doubleTapWindow = level.seconds
+                rig.type(head + key)
+                rig.time.now += gap
+                rig.type(key)
+                #expect(rig.text == (inside ? merged : split), "\(level) \(gap) \(key)")
+            }
+        }
+    }
+}
+
+@MainActor
+@Test func doubleTapWindowDefaultsToMediumAndNeedsEnabling() {
+    let rig = doubleTapRig()
+    #expect(rig.session.doubleTapWindow == DoubleTapInterval.medium.seconds)
+    let off = Rig()
+    off.session.doubleTapWindow = DoubleTapInterval.long.seconds
+    off.type("q")
+    off.time.now += 0.1
+    off.type("q")
+    #expect(off.text == "ㅂㅂ")
+}
+
+@MainActor
 @Test func backspaceUndoesOneTap() {
     let rig = doubleTapRig()
     rig.type("qq<")

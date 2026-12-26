@@ -44,6 +44,13 @@ struct BackupTests {
         #expect(!String(decoding: data, as: UTF8.self).contains("오늘"))
     }
 
+    /// 0과 1은 Bool로 바뀌어 읽히면 안 된다(간격 ‘짧게’·‘보통’).
+    @Test func readsZeroAndOneAsNumbers() throws {
+        var backup = sample
+        backup.settings = ["short": .int(0), "medium": .int(1), "off": .bool(false), "on": .bool(true)]
+        #expect(try Backup.read(backup.data()).settings == backup.settings)
+    }
+
     @Test func rejectsOtherFiles() throws {
         #expect(throws: BackupError.notBackup) { try Backup.read(Data()) }
         #expect(throws: BackupError.notBackup) { try Backup.read(Data("{}".utf8)) }

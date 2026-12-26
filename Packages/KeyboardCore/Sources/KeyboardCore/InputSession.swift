@@ -12,6 +12,20 @@ public enum InputLayout: Sendable { case korean, english }
 /// (친 QWERTY 키, 친 자판, 앞 단어의 언어) → 바꿀 글. 그대로 두려면 nil.
 public typealias Converter = (_ keys: String, _ typedOn: InputLayout, _ previous: InputLayout?) -> String?
 
+/// 두 번 누르기로 치는 쌍자음·ㅒ·ㅖ의 간격 단계.
+public enum DoubleTapInterval: Int, CaseIterable, Sendable {
+    case short, medium, long
+
+    /// 첫 번째와 두 번째 누름 사이의 최대 초.
+    public var seconds: Double {
+        switch self {
+        case .short: 0.2
+        case .medium: 0.3
+        case .long: 0.45
+        }
+    }
+}
+
 /// 키 입력을 받아 글을 고친다. 친 글은 메모리에만 잠깐 들고 있는다.
 @MainActor
 public final class InputSession {
@@ -24,6 +38,8 @@ public final class InputSession {
     public var conversionEnabled = true
     /// 예사소리 키를 빠르게 두 번 누르면 쌍자음, ㅐ·ㅔ는 ㅒ·ㅖ로 친다.
     public var doubleTapEnabled = false
+    /// 두 번 누르기로 보는 최대 간격(초).
+    public var doubleTapWindow = DoubleTapInterval.medium.seconds
     /// 두벌식 키로 시작하는 한국어 낱말이 얼마나 흔한지. 같은 자음이 이어질 때 ‘학교’와 ‘오빠’를 가른다.
     public var koreanWeight: ((_ prefix: String) -> Double)?
     /// 되돌린 적이 있어 다시 바꾸지 않는 단어(친 그대로의 글).
@@ -188,7 +204,6 @@ public final class InputSession {
     private var lastTap: (key: Character, time: Double)?
     /// 받침과 같은 자음을 빠르게 이어 쳐 다음 글자로 넘긴 앞 글자. 모음이 오면 쌍자음이었는지 정한다.
     private var beforeDouble: Syllable?
-    private static let doubleTapWindow = 0.3
     /// 마지막 reset 뒤 비어 있지 않은 문맥을 준 적이 있는 칸인지.
     private var fieldReportsText = false
     private let now: () -> Double
@@ -236,7 +251,7 @@ public final class InputSession {
             let waiting = beforeDouble
             beforeDouble = nil
             let fast = doubleTapEnabled && lastTap?.key == jamo && lastTap?.time == lastKeyTime
-                && now() - lastKeyTime <= Self.doubleTapWindow
+                && now() - lastKeyTime <= doubleTapWindow
             if !syllable.isEmpty { delete() }
             if Dubeolsik.vowels[jamo] != nil { resolveDouble(before: jamo, waiting: waiting) }
             if fast, syllable.double(jamo) {
