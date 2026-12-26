@@ -1,0 +1,50 @@
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  packages:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test packages
+        run: |
+          failed=0
+          for package in Packages/*/; do
+            echo "::group::$package"
+            swift test --package-path "$package" || { failed=1; echo "::error::$package failed"; }
+            echo "::endgroup::"
+          done
+          exit $failed
+
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      # 화면을 직접 누르는 UI 시험은 시뮬레이터에 키보드를 켜 둬야 하고 한 시간 가까이 걸려 여기서 돌리지 않는다. 빌드는 함께 확인된다.
+      - name: Build and run the unit tests
+        run: |
+          xcodebuild test -project AIKeyboard.xcodeproj -scheme AIKeyboard \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' \
+            -only-testing:AIKeyboardTests -parallel-testing-enabled NO
