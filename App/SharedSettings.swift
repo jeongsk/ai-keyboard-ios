@@ -47,6 +47,7 @@ enum SharedSettings {
     static let exceptionsKey = "exceptions"
     static let autoCorrectKey = "autoCorrect"
     static let suggestionsKey = "suggestions"
+    static let emojiHintsKey = "emojiHints"
     static let spaceSwipeKey = "spaceSwipe"
     static let slideTypingKey = "slideTyping"
     static let doubleTapKey = "doubleTap"
@@ -74,6 +75,8 @@ enum SharedSettings {
     }
     static var autoCorrect: Bool { flag(autoCorrectKey, default: true) }
     static var suggestions: Bool { flag(suggestionsKey, default: true) }
+    /// 추천 줄 끝 칸에 어울리는 이모지 보이기. 추천 단어를 끄면 함께 꺼진다. 기본 켜짐.
+    static var emojiHints: Bool { flag(emojiHintsKey, default: true) }
     /// 스페이스를 옆으로 밀어 한/영 전환. 기본 켜짐.
     static var spaceSwipe: Bool { flag(spaceSwipeKey, default: true) }
     /// 글자 위를 미끄러져 단어 넣기. 실제 손가락으로 잰 정확도가 없어 기본 꺼짐.

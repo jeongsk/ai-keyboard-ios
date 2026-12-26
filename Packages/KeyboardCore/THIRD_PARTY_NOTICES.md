@@ -4,6 +4,10 @@
 
 `Sources/KeyboardCore/EmojiTable.swift`의 이모지 목록은 유니코드 컨소시엄의 [emoji-test.txt](https://unicode.org/Public/emoji/latest/emoji-test.txt)(Version 18.0)에서 Emoji 17.0까지 골라 `tools/build_emoji.swift`로 만들었습니다.
 
+## Unicode CLDR annotations
+
+`Sources/KeyboardCore/EmojiWords.swift`의 이모지 이름과 검색 낱말은 유니코드 [CLDR](https://github.com/unicode-org/cldr-json) 49.1.0의 한국어·영어 annotations와 annotationsDerived에서 골라 `tools/build_emoji_words.swift`로 만들었습니다. CLDR 자료의 저작권 표시는 `Copyright © 2015-2024 Unicode, Inc.`이고, 두 자료 모두 아래의 조건을 따릅니다.
+
 ```
 UNICODE LICENSE V3
 

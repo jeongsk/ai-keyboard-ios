@@ -8,7 +8,7 @@ struct AIKeyboardApp: App {
         let arguments = ProcessInfo.processInfo.arguments
         // 시험이 앞 상태에 기대지 않도록 설정과 저장한 단어를 비운다. 키체인은 건드리지 않는다.
         if arguments.contains("-reset") {
-            for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey,
+            for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey, SharedSettings.emojiHintsKey,
                         SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey,
                         SharedSettings.longPressKey, SharedSettings.longPressHintsKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
@@ -62,6 +62,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.hapticStrengthKey, store: SharedSettings.defaults) private var hapticStrength = HapticStrength.medium
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
+    @AppStorage(SharedSettings.emojiHintsKey, store: SharedSettings.defaults) private var emojiHints = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
     @AppStorage(SharedSettings.doubleTapKey, store: SharedSettings.defaults) private var doubleTap = false
     @AppStorage(SharedSettings.longPressKey, store: SharedSettings.defaults) private var longPress = true
@@ -107,6 +108,10 @@ struct ContentView: View {
                     Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
+                    if suggestions {
+                        Toggle("추천 줄에 이모지", isOn: $emojiHints)
+                            .accessibilityIdentifier("emojiHints")
+                    }
                 }
                 Section {
                     Toggle("길게 눌러 숫자·기호", isOn: $longPress)

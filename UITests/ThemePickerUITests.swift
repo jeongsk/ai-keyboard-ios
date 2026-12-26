@@ -40,10 +40,20 @@ final class ThemePickerUITests: XCTestCase {
     }
 
     private func choose(_ name: String) throws {
-        // 자판이 목록을 가리므로 먼저 내린다.
+        // 자판이 내려가지 않고 남아 목록 아래쪽을 가릴 수 있다.
         app.swipeDown(velocity: .fast)
         let link = element("themeSettings")
-        for _ in 0..<8 where !link.isHittable { app.swipeUp(velocity: .slow) }
+        // 위 막대나 자판에 가리면 탭을 빼앗기므로 둘 사이에 다 보일 때까지 조금씩 끈다.
+        for _ in 0..<20 {
+            let top = app.navigationBars.firstMatch.frame.maxY
+            let key = app.keys["q"]
+            let bottom = key.exists ? key.frame.minY - 60 : app.frame.maxY - 40
+            if link.exists, link.frame.minY >= top, link.frame.maxY <= bottom { break }
+            let down = link.exists && link.frame.minY < top
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 8, dy: 330))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: down ? 120 : -180)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
         link.tap()
         let row = element("theme-\(name)")
         XCTAssertTrue(element("theme-standard").waitForExistence(timeout: 5))

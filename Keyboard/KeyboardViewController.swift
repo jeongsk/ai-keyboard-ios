@@ -79,15 +79,20 @@ final class KeyboardViewController: UIInputViewController {
             UIDevice.current.playInputClick()
             tapHaptic()
         }
-        keyboard.onCursorMove = { [unowned self] in textDocumentProxy.adjustTextPosition(byCharacterOffset: $0) }
+        keyboard.onCursorMove = { [unowned self] in
+            // 이모지를 찾는 동안에는 글 칸을 건드리지 않는다.
+            guard emojiQuery == nil else { return }
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: $0)
+        }
         keyboard.onCursorEnd = { [unowned self] in
+            guard emojiQuery == nil else { return }
             session.reset()
             update()
         }
         keyboard.onBar = { [unowned self] in tapBar($0) }
         keyboard.onSlide = { [unowned self] in handleSlide($0) }
         keyboard.onAI = { [unowned self] in handleAI($0) }
-        keyboard.canSwipeDelete = { [unowned self] in session.canSwipeDelete }
+        keyboard.canSwipeDelete = { [unowned self] in emojiQuery == nil && session.canSwipeDelete }
         keyboard.onLineArm = { [unowned self] armed in
             lineArmed = armed
             if armed { tapHaptic() }
@@ -150,6 +155,7 @@ final class KeyboardViewController: UIInputViewController {
         cancelAI()
         if keyboard.ai != .hidden { keyboard.ai = .hidden }
         keyboard.cover = nil
+        endEmojiSearch()
         keyboard.closeMenu()
     }
 
@@ -226,6 +232,7 @@ final class KeyboardViewController: UIInputViewController {
             cancelAI()
             keyboard.ai = .hidden
             keyboard.cover = nil
+            endEmojiSearch()
             keyboard.closeMenu()
             session.reset()
             shift.reset()
@@ -249,7 +256,7 @@ final class KeyboardViewController: UIInputViewController {
         let correctable = !plain && proxy.autocorrectionType != .no
         keyboard.spaceSwipeEnabled = SharedSettings.spaceSwipe
         if SharedSettings.slideTyping { loadSlideEngine() } else { slideEngine = nil }
-        keyboard.slideEnabled = slideEngine != nil && !plain
+        keyboard.slideEnabled = slideEngine != nil && !plain && emojiQuery == nil
         session.doubleTapEnabled = SharedSettings.doubleTap
         keyboard.longPressEnabled = SharedSettings.longPress
         keyboard.showsHints = SharedSettings.longPressHints
@@ -291,6 +298,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handle(_ action: KeyAction) {
+        if emojiQuery != nil, searchEmoji(action) { return }
         #if DEBUG
         // 시험용 계측: 키 한 번에 주 스레드를 쓴 가장 긴 시간(숫자만 남긴다).
         let began = CACurrentMediaTime()
@@ -374,7 +382,7 @@ final class KeyboardViewController: UIInputViewController {
             loadingSlide = false
             guard let engine, SharedSettings.slideTyping else { return }
             slideEngine = engine
-            keyboard.slideEnabled = !isPlainField
+            keyboard.slideEnabled = !isPlainField && emojiQuery == nil
         }
     }
 
@@ -442,6 +450,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func openMenuItem(_ item: KeyboardMenuItem) {
         dismissAI()
+        endEmojiSearch()
         switch item {
         case .emoji: openEmoji()
         case .phrases: openPhrases()
@@ -482,16 +491,104 @@ final class KeyboardViewController: UIInputViewController {
             UIDevice.current.playInputClick()
             tapHaptic()
         }
-        panel.onEmoji = { [unowned self] emoji in
-            handle(.symbol(emoji))
-            guard !isSensitiveField else { return }
-            let recent = UserDefaults.standard.stringArray(forKey: Self.recentEmojiKey) ?? []
-            UserDefaults.standard.set(EmojiCatalog.recent(adding: emoji, to: recent), forKey: Self.recentEmojiKey)
-        }
+        panel.onEmoji = { [unowned self] in insertEmoji($0) }
+        panel.onSearch = { [unowned self] in startEmojiSearch() }
         panel.onDelete = { [unowned self] in handle(.backspace) }
         panel.onClearRecent = { UserDefaults.standard.removeObject(forKey: Self.recentEmojiKey) }
         panel.onClose = { [unowned self] in keyboard.cover = nil }
         keyboard.cover = panel
+    }
+
+    private func insertEmoji(_ emoji: String) {
+        slideFailed = false
+        phraseFailed = false
+        session.type(symbol: emoji)
+        if session.lastConversion != nil { offerUndo() }
+        update()
+        guard !isSensitiveField else { return }
+        let recent = UserDefaults.standard.stringArray(forKey: Self.recentEmojiKey) ?? []
+        UserDefaults.standard.set(EmojiCatalog.recent(adding: emoji, to: recent), forKey: Self.recentEmojiKey)
+    }
+
+    // MARK: - 이모지 검색
+
+    /// 검색어를 조합하는 세션. 글 칸 대신 메모리의 글에 쓰고, 검색을 닫으면 버린다. nil이면 찾는 중이 아니다.
+    private var emojiQuery: InputSession?
+    private var emojiFinder: EmojiSearch?
+
+    private func startEmojiSearch() {
+        let query = InputSession(client: QueryClient())
+        query.layout = session.layout
+        query.conversionEnabled = false
+        query.correctionEnabled = false
+        query.suggestionsEnabled = false
+        query.doubleTapEnabled = SharedSettings.doubleTap
+        query.koreanWeight = session.koreanWeight
+        emojiQuery = query
+        let bar = EmojiSearchBar()
+        bar.onTouch = { [unowned self] in
+            UIDevice.current.playInputClick()
+            tapHaptic()
+        }
+        bar.onEmoji = { [unowned self] in insertEmoji($0) }
+        bar.onClose = { [unowned self] in endEmojiSearch() }
+        keyboard.emojiSearch = bar
+        keyboard.cover = nil
+        // 주소 칸처럼 영문으로 시작한 칸도 찾는 동안 글자판을 쓴다.
+        keyboard.state.plane = .letters
+        keyboard.slideEnabled = false
+        showEmojiResults()
+        guard emojiFinder == nil else { return }
+        Task { [weak self] in
+            let finder = await Task.detached(priority: .userInitiated) { EmojiSearch() }.value
+            self?.emojiFinder = finder
+            self?.showEmojiResults()
+        }
+    }
+
+    private func endEmojiSearch() {
+        guard emojiQuery != nil else { return }
+        emojiQuery = nil
+        keyboard.emojiSearch = nil
+        keyboard.slideEnabled = slideEngine != nil && !isPlainField
+    }
+
+    private func showEmojiResults() {
+        guard let emojiQuery, let bar = keyboard.emojiSearch else { return }
+        let query = emojiQuery.context
+        let blank = query.allSatisfy(\.isWhitespace)
+        // 표를 아직 읽는 중이면 없다고 하지 않고 비워 둔다.
+        let found = blank ? UserDefaults.standard.stringArray(forKey: Self.recentEmojiKey) ?? [] : emojiFinder?.find(query) ?? []
+        bar.show(query: blank ? "" : query, emoji: found, ready: emojiFinder != nil)
+    }
+
+    /// 글자와 지우기를 검색어로 보낸다. shift·자판 전환처럼 글을 바꾸지 않는 키는 false를 돌려 평소대로 처리한다.
+    private func searchEmoji(_ action: KeyAction) -> Bool {
+        guard let emojiQuery else { return false }
+        switch action {
+        case .letter(let letter):
+            emojiQuery.type(letter: shift.isUppercase ? Character(letter.uppercased()) : letter)
+            shift.didTypeLetter()
+            var state = keyboard.state
+            state.shifted = shift.isUppercase
+            keyboard.state = state
+        case .symbol(let text): emojiQuery.type(symbol: text)
+        case .space:
+            // 스페이스 두 번이 마침표가 되면 아무것도 찾지 못한다.
+            if emojiQuery.context.last?.isWhitespace == false { emojiQuery.space() }
+        case .newline:
+            // 맨 앞 결과를 넣는다. 최근 쓴 것만 보일 때는 넣지 않는다.
+            if !emojiQuery.context.allSatisfy(\.isWhitespace), let first = keyboard.emojiSearch?.emoji.first { insertEmoji(first) }
+        case .backspace, .deletePress: emojiQuery.backspace()
+        case .deleteWord, .deleteLine: emojiQuery.deleteWord()
+        case .cancelDelete: break
+        case .language:
+            emojiQuery.layout = keyboard.state.korean ? .english : .korean
+            return false
+        case .shift, .shiftRelease, .numbers, .symbols, .letters, .globe: return false
+        }
+        showEmojiResults()
+        return true
     }
 
     // MARK: - 자주 쓰는 문구
@@ -762,6 +859,12 @@ final class KeyboardViewController: UIInputViewController {
                      shown.first { $0 != replacement }.map { BarItem(text: $0) }]
         } else {
             items = shown.prefix(3).map { BarItem(text: $0) }
+            // 치고 있는 단어에 어울리는 이모지가 있으면 끝 칸에 보인다. 교정·되돌리기·안내가 있을 때는 넣지 않는다.
+            if session.suggestionsEnabled, SharedSettings.emojiHints, let word = session.suggestionWord, !hasSelection,
+               let emoji = EmojiHint.emoji(for: word.text), !isSensitiveField {
+                items = [shown.first.map { BarItem(text: $0) }, shown.dropFirst().first.map { BarItem(text: $0) },
+                         BarItem(text: emoji, style: .emoji)]
+            }
         }
         barItems = items
         keyboard.showBar(items)
@@ -801,6 +904,10 @@ final class KeyboardViewController: UIInputViewController {
                 session.undo()
             }
         case .message: return
+        case .emoji:
+            // 친 단어는 두고 뒤에 붙인다.
+            insertEmoji(item.text)
+            return
         case .typed: session.keepTyped()
         case .normal, .replacement:
             // 슬라이드 뒤의 후보는 덧붙이지 않고 방금 넣은 단어와 바꾼다.
@@ -1166,6 +1273,15 @@ final class KeyboardViewController: UIInputViewController {
         }
         #endif
     }
+}
+
+/// 이모지 검색어. 글 칸에 쓰지 않는다.
+private final class QueryClient: TextClient {
+    private var text = ""
+    func insertText(_ text: String) { self.text += text }
+    func deleteBackward() { if !text.isEmpty { text.removeLast() } }
+    var contextBefore: String? { text }
+    var contextAfter: String? { "" }
 }
 
 private struct ProxyClient: TextClient {

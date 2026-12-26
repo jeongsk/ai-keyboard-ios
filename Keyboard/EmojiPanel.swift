@@ -10,10 +10,12 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     var onTouch: (() -> Void)?
     var onClearRecent: (() -> Void)?
     var onClose: (() -> Void)?
+    var onSearch: (() -> Void)?
 
     private var groups: [Group]
     private var hasRecent: Bool
     private let collection: UICollectionView
+    private let searchButton = UIButton(type: .system)
     private let backButton = UIButton(type: .system)
     private let deleteButton = UIButton(type: .system)
     private var tabs: [UIButton] = []
@@ -44,6 +46,23 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
                             withReuseIdentifier: "header")
         collection.accessibilityIdentifier = "emoji-list"
         addSubview(collection)
+
+        var search = UIButton.Configuration.plain()
+        search.image = UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
+        search.imagePadding = 6
+        search.attributedTitle = AttributedString("이모지 검색", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15)]))
+        search.baseForegroundColor = .aiText
+        search.background.backgroundColor = .key
+        search.background.cornerRadius = 9
+        searchButton.configuration = search
+        searchButton.contentHorizontalAlignment = .leading
+        searchButton.accessibilityIdentifier = "emoji-search"
+        searchButton.accessibilityLabel = "이모지 검색"
+        searchButton.addAction(UIAction { [unowned self] _ in
+            onTouch?()
+            onSearch?()
+        }, for: .touchUpInside)
+        addSubview(searchButton)
 
         backButton.setTitle(returnTitle, for: .normal)
         backButton.titleLabel?.font = .systemFont(ofSize: 15)
@@ -104,7 +123,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         super.layoutSubviews()
         let top = bounds.height - Self.barHeight
         let resized = collection.frame.width != bounds.width
-        collection.frame = CGRect(x: 0, y: 4, width: bounds.width, height: max(0, top - 4))
+        searchButton.frame = CGRect(x: 8, y: 7, width: bounds.width - 16, height: 34)
+        collection.frame = CGRect(x: 0, y: 46, width: bounds.width, height: max(0, top - 46))
         if resized { collection.collectionViewLayout.invalidateLayout() }
         backButton.frame = CGRect(x: 0, y: top, width: 52, height: Self.barHeight)
         deleteButton.frame = CGRect(x: bounds.width - 52, y: top, width: 52, height: Self.barHeight)
@@ -197,7 +217,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     }
 }
 
-private final class EmojiCell: UICollectionViewCell {
+final class EmojiCell: UICollectionViewCell {
     private let label = UILabel()
 
     override init(frame: CGRect) {

@@ -18,7 +18,7 @@ struct KeyboardState: Equatable {
 
 /// 추천 줄의 한 칸.
 struct BarItem: Equatable {
-    enum Style { case normal, typed, replacement, undo, message }
+    enum Style { case normal, typed, replacement, undo, message, emoji }
     var text: String
     var style = Style.normal
 
@@ -365,6 +365,20 @@ final class KeyboardView: UIInputView {
         }
     }
 
+    /// 이모지를 찾는 동안 추천 줄과 AI 줄 대신 보이는 줄. 자판은 그대로 쓴다.
+    var emojiSearch: EmojiSearchBar? {
+        didSet {
+            guard emojiSearch !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let emojiSearch {
+                addSubview(emojiSearch)
+                emojiSearch.onSwitch = { [weak self] in self?.updateAccessibility() }
+            }
+            layoutAI()
+            updateAccessibility()
+        }
+    }
+
     private var isCovered: Bool { cover != nil || ai.coversKeyboard }
 
     private enum Mode {
@@ -444,8 +458,10 @@ final class KeyboardView: UIInputView {
         bar.frame = ai == .button
             ? CGRect(x: 40, y: 0, width: max(0, bounds.width - 40), height: Self.barHeight)
             : CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
-        bar.isHidden = !showsSuggestionBar || ai.hidesSuggestionBar || cover != nil
-        aiPanel.isHidden = cover != nil
+        bar.isHidden = !showsSuggestionBar || ai.hidesSuggestionBar || cover != nil || emojiSearch != nil
+        aiPanel.isHidden = cover != nil || emojiSearch != nil
+        emojiSearch?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
+        emojiSearch?.isHidden = cover != nil
         cover?.frame = bounds
     }
 
@@ -466,7 +482,7 @@ final class KeyboardView: UIInputView {
             accessibilityElements = menu.accessibilityItems
             return
         }
-        var elements: [Any] = aiPanel.accessibilityItems
+        var elements: [Any] = emojiSearch?.accessibilityItems ?? aiPanel.accessibilityItems
         if !ai.coversKeyboard {
             elements += (bar.isHidden ? [] : bar.buttons.filter { !$0.isHidden })
             elements += keys.compactMap { keyViews[$0.id] }
@@ -639,6 +655,7 @@ final class KeyboardView: UIInputView {
         if let cover { return cover.hitTest(convert(point, to: cover), with: event) ?? self }
         // 메뉴가 떠 있으면 추천 줄과 지구본을 눌러도 메뉴부터 닫는다.
         if menu != nil { return self }
+        if let emojiSearch, let hit = emojiSearch.hitTest(convert(point, to: emojiSearch), with: event) { return hit }
         if let hit = aiPanel.hitTest(convert(point, to: aiPanel), with: event) { return hit }
         if ai.coversKeyboard { return self }
         if point.y < Self.barHeight {

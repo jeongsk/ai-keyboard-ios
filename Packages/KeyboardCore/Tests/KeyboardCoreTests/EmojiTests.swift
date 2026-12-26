@@ -46,6 +46,44 @@ struct EmojiTests {
         #expect(field.text == "안녕 ")
     }
 
+    @Test func searchFindsKoreanAndEnglish() {
+        let search = EmojiSearch()
+        for (query, emoji) in [("생일", "🎂"), ("커피", "☕"), ("따봉", "👍"), ("Birthday", "🎂"), ("한국", "🇰🇷"), ("대한민국", "🇰🇷"),
+                               ("ㅠㅠ", "😭"), ("zzz", "💤"), ("heart", "❤️"), ("하트", "❤️"), ("치킨", "🍗")] {
+            #expect(search.find(query).first == emoji, "\(query)")
+        }
+        // 조합 중인 글자와 두 낱말.
+        #expect(search.find("생이").first == "🎂")
+        #expect(search.find("빨간 하트").contains("❤️"))
+        #expect(search.find("우는 얼굴").first == "😢")
+        #expect(search.find(" ").isEmpty)
+        #expect(search.find("없는말임").isEmpty)
+        #expect(search.find("얼굴", limit: 5).count == 5)
+        // 한글 키가 같은 영어 낱말과 섞이지 않는다(개 = ro).
+        #expect(!search.find("ro").contains("🐕"))
+    }
+
+    @Test func everyEmojiCanBeSearched() {
+        let listed = EmojiWords.table.split(separator: "\n").map { $0.split(separator: "|", omittingEmptySubsequences: false) }
+        #expect(listed.map { String($0[0]) } == EmojiCatalog.groups.flatMap(\.emoji))
+        #expect(listed.allSatisfy { !$0[1].isEmpty && !$0[2].isEmpty })
+    }
+
+    @Test func hintsOnlyForClearWords() {
+        for (word, emoji) in [("생일", "🎂"), ("생일이", "🎂"), ("축하해요", "🎉"), ("생일축하해", "🎉"), ("고마워", "🙏"), ("ㅋㅋㅋ", "😂"),
+                              ("ㅠㅠ", "😭"), ("커피를", "☕"), ("Thanks", "🙏")] {
+            #expect(EmojiHint.emoji(for: word) == emoji, "\(word)")
+        }
+        for word in ["", "ㅋ", "감사팀", "생일날짜", "판다", "눈", "배", "차", "사과", "병원", "장례식", "죄송하지만", "the", "ㅋㅎ", "hi", "cat", "바이"] {
+            #expect(EmojiHint.emoji(for: word) == nil, "\(word)")
+        }
+    }
+
+    /// 변형 선택자가 빠지면 글자 모양으로 보이고 검색 결과에 두 번 나온다.
+    @Test func hintsAreInCatalog() {
+        #expect(EmojiHint.all.subtracting(EmojiCatalog.groups.flatMap(\.emoji)).isEmpty)
+    }
+
     @Test func recentPutsLatestFirstWithoutDuplicates() {
         #expect(EmojiCatalog.recent(adding: "b", to: ["a", "b", "c"]) == ["b", "a", "c"])
         let full = (0..<EmojiCatalog.recentLimit).map(String.init)
