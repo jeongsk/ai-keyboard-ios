@@ -9,8 +9,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     # 앱과 키보드 확장이 함께 쓰는 버전. 여기서만 고친다(규칙: CLAUDE.md).
-    MARKETING_VERSION: "1.11.0"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "1.11.1"
+    CURRENT_PROJECT_VERSION: "17"
 packages:
   KeyboardCore:
     path: Packages/KeyboardCore
@@ -99,25 +99,23 @@ targets:
     platform: iOS
     sources:
       - path: UITests/Unit
-      - path: Keyboard/KeyboardView.swift
+      - path: Keyboard
+        excludes: [Info.plist, Keyboard.entitlements]
+      - path: App/SharedSettings.swift
+      - path: App/KeychainStore.swift
       - path: App/KeyboardTheme.swift
+      - path: App/ThemeSetting.swift
       - path: App/Changelog.swift
-      - path: Keyboard/ThemeBackground.swift
-      - path: Keyboard/LanguageMenu.swift
-      - path: Keyboard/QuickSettingsPanel.swift
-      - path: Keyboard/EmojiPanel.swift
-      - path: Keyboard/EmojiSearchBar.swift
-      - path: Keyboard/PhrasePanel.swift
-      - path: Keyboard/ClipPanel.swift
-      - path: Keyboard/SlideGesture.swift
-      - path: Keyboard/AIPanel.swift
-        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.unittests
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: AIKeyboard
+      - package: KeyboardCore
+      - package: LanguageDetector
+      - package: Suggester
+      - package: AIText
 schemes:
   AIKeyboard:
     build:
