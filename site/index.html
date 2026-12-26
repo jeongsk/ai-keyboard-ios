@@ -15,6 +15,10 @@
 <meta property="og:locale" content="ko_KR">
 <meta property="og:site_name" content="AI 키보드">
 <meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="한/영 키를 잊어도 괜찮습니다">
+<meta name="twitter:description" content="dkssud를 치고 스페이스를 누르면 안녕으로 바뀌는 iPhone 키보드. 단어 추천과 오타 교정, AI 다듬기·번역">
+<meta name="twitter:image" content="https://jeongsk.github.io/ai-keyboard-ios/images/icon.png">
+<meta name="twitter:image:alt" content="AI 키보드 앱 아이콘">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -25,6 +29,15 @@
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "iOS 27 이상",
   "inLanguage": "ko",
+  "featureList": [
+    "한/영 자동 변환과 되돌리기",
+    "추천 단어와 다음 단어 예측, 오타 교정",
+    "사용자 사전과 줄임말",
+    "이모지 검색",
+    "자주 쓰는 문구와 담아 둔 글",
+    "AI 다듬기, 말투 바꾸기, 번역, 답장 제안",
+    "설정, 사용자 사전, 문구의 백업과 복원"
+  ],
   "isAccessibleForFree": true,
   "image": "https://jeongsk.github.io/ai-keyboard-ios/images/icon.png",
   "screenshot": [
@@ -39,6 +52,62 @@
     "name": "Jeongsk",
     "url": "https://github.com/jeongsk"
   }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "App Store에서 받을 수 있나요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "아니요. App Store에는 없습니다. iOS 27 이상 iPhone에 Xcode와 XcodeGen으로 직접 빌드해 설치합니다. 소스는 GitHub에 공개되어 있고 앱 코드는 MIT 라이선스입니다."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "영어를 쳤는데 한글로 잘못 바뀌면 어떻게 하나요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "바뀐 직후 지우기를 한 번 누르면 친 그대로 돌아오고, 되돌린 단어는 다시 바꾸지 않습니다. dns, sms 같은 짧은 약어는 잘못 바뀔 수 있습니다."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "친 글이 밖으로 전송되나요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "OpenRouter를 쓰지 않으면 친 글은 기기 밖으로 나가지 않습니다. 한/영 판별, 추천, 교정은 iPhone 안에서만 합니다. OpenRouter로 처리하는 AI 기능을 쓸 때는(답장 제안은 OpenRouter가 기본) 처리할 글이 OpenRouter와 모델 제공사로 전송됩니다."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "AI 기능은 무료인가요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "다듬기, 말투 바꾸기, 번역의 기본은 기기 안에서 처리하는 Apple Intelligence이며, 지원 기기에서 켜야 합니다. OpenRouter를 고르면 유료이고 본인 API 키가 필요합니다. 답장 제안은 OpenRouter가 기본입니다."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "‘전체 접근 허용’을 켜야 하나요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "진동과 빠른 설정, 단어 저장, 담아 둔 글, OpenRouter를 쓰는 AI 기능에 필요합니다. 자주 쓰는 문구를 넣는 데는 필요 없습니다."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "설정과 문구를 다른 iPhone으로 옮길 수 있나요?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "앱의 ‘백업과 복원’에서 설정, 사용자 사전, 문구를 파일 하나로 저장하고 다른 iPhone에서 가져옵니다. 파일은 암호화하지 않으며, API 키와 담아 둔 글은 넣지 않습니다."
+      }
+    }
+  ]
 }
 </script>
 <meta name="theme-color" content="#F3F4F8" media="(prefers-color-scheme: light)">
@@ -189,6 +258,24 @@ xcodegen generate
 open AIKeyboard.xcodeproj</code></pre>
       <p>실기기에 설치하려면 개발 팀, 번들 ID, App Group을 본인 것으로 바꿔야 합니다. 바꿀 곳은 <a href="https://github.com/jeongsk/ai-keyboard-ios#빌드">README의 빌드 설명</a>에 적어 두었습니다.</p>
       <p>설치한 뒤 <b>설정 › 일반 › 키보드 › 키보드 › 새로운 키보드 추가</b>에서 ‘AI 키보드’를 고릅니다. 진동과 빠른 설정, 단어 저장, OpenRouter를 쓰는 AI 기능에는 ‘전체 접근 허용’이 필요합니다. 자주 쓰는 문구를 넣는 데는 필요 없습니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">자주 묻는 질문</h2>
+    <div class="faq">
+      <h3>App Store에서 받을 수 있나요?</h3>
+      <p>아니요. App Store에는 없습니다. iOS 27 이상 iPhone에 Xcode와 XcodeGen으로 직접 빌드해 설치합니다. 소스는 GitHub에 공개되어 있고 앱 코드는 MIT 라이선스입니다.</p>
+      <h3>영어를 쳤는데 한글로 잘못 바뀌면 어떻게 하나요?</h3>
+      <p>바뀐 직후 지우기를 한 번 누르면 친 그대로 돌아오고, 되돌린 단어는 다시 바꾸지 않습니다. dns, sms 같은 짧은 약어는 잘못 바뀔 수 있습니다.</p>
+      <h3>친 글이 밖으로 전송되나요?</h3>
+      <p>OpenRouter를 쓰지 않으면 친 글은 기기 밖으로 나가지 않습니다. 한/영 판별, 추천, 교정은 iPhone 안에서만 합니다. OpenRouter로 처리하는 AI 기능을 쓸 때는(답장 제안은 OpenRouter가 기본) 처리할 글이 OpenRouter와 모델 제공사로 전송됩니다.</p>
+      <h3>AI 기능은 무료인가요?</h3>
+      <p>다듬기, 말투 바꾸기, 번역의 기본은 기기 안에서 처리하는 Apple Intelligence이며, 지원 기기에서 켜야 합니다. OpenRouter를 고르면 유료이고 본인 API 키가 필요합니다. 답장 제안은 OpenRouter가 기본입니다.</p>
+      <h3>‘전체 접근 허용’을 켜야 하나요?</h3>
+      <p>진동과 빠른 설정, 단어 저장, 담아 둔 글, OpenRouter를 쓰는 AI 기능에 필요합니다. 자주 쓰는 문구를 넣는 데는 필요 없습니다.</p>
+      <h3>설정과 문구를 다른 iPhone으로 옮길 수 있나요?</h3>
+      <p>앱의 ‘백업과 복원’에서 설정, 사용자 사전, 문구를 파일 하나로 저장하고 다른 iPhone에서 가져옵니다. 파일은 암호화하지 않으며, API 키와 담아 둔 글은 넣지 않습니다.</p>
     </div>
   </section>
 </main>
