@@ -15,6 +15,9 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
     /// 있으면 ‘담아 둔 글’로 가는 단추를 보인다.
     var onShowClips: (() -> Void)? { didSet { clipsButton.isHidden = onShowClips == nil } }
 
+    /// 날짜와 시각 자리를 채울 때. 시험에서 바꿔 끼운다.
+    var now: () -> Date = { .now }
+
     private let phrases: [Phrase]
     private let table = UITableView(frame: .zero, style: .plain)
     private let messageLabel = UILabel()
@@ -98,7 +101,8 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { phrases.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let phrase = phrases[indexPath.row]
+        // 들어갈 글 그대로 보인다.
+        let phrase = phrases[indexPath.row].filled(at: now())
         let cell = UITableViewCell()
         let titled = phrase.title.contains { !$0.isWhitespace }
         var content = UIListContentConfiguration.subtitleCell()
@@ -128,6 +132,7 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
         guard !picked else { return }
         picked = true
         onTouch?()
-        onPick?(phrases[indexPath.row].text)
+        // 판을 연 때가 아니라 누른 때의 시각이다.
+        onPick?(phrases[indexPath.row].filled(at: now()).text)
     }
 }

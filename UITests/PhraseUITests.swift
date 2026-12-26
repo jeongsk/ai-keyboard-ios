@@ -129,6 +129,54 @@ final class PhraseUITests: XCTestCase {
         XCTAssertFalse(undo.exists && undo.label.contains("되돌리기"))
     }
 
+    /// 앱의 단추로 넣은 자리가 키보드에서 오늘 날짜로 들어가고 되돌려진다.
+    func testDateIsFilledOnInsert() {
+        launch(["-reset"])
+        app.openPhrases()
+        element("addPhrase").tap()
+        XCTAssertTrue(element("phraseBody").waitForExistence(timeout: 5))
+        element("phraseBody").tap()
+        element("phraseBody").typeText("b")
+        // 맨 앞을 눌러 커서를 옮긴다.
+        sleep(1)
+        element("phraseBody").coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 1, dy: 12)).tap()
+        sleep(1)
+        element("insertToday").tap()
+        // 이어 누르면 앞서 넣은 것 바로 뒤에 들어간다.
+        element("insertNow").tap()
+        sleep(1)
+        screenshot("date-editor")
+        XCTAssertEqual(element("phraseBody").value as? String, "{오늘}{지금}b")
+        // 이어서 치면 넣은 것 바로 뒤에 들어간다.
+        app.typeText(" ")
+        XCTAssertEqual(element("phraseBody").value as? String, "{오늘}{지금} b")
+        element("savePhrase").tap()
+        XCTAssertTrue(element("phraseBody").waitForNonExistence(timeout: 5))
+        // 내용 칸을 쓰고 있지 않으면 끝에 붙고 제목에는 들어가지 않는다.
+        element("addPhrase").tap()
+        XCTAssertTrue(element("phraseTitle").waitForExistence(timeout: 5))
+        element("phraseTitle").tap()
+        element("phraseTitle").typeText("c")
+        element("insertToday").tap()
+        XCTAssertEqual(element("phraseTitle").value as? String, "c")
+        XCTAssertEqual(element("phraseBody").value as? String, "{오늘}")
+        app.buttons["취소"].firstMatch.tap()
+        XCTAssertTrue(element("phraseBody").waitForNonExistence(timeout: 5))
+
+        launch([])
+        focus("sample")
+        openPanel()
+        screenshot("date-panel")
+        element("phrase-0").tap()
+        XCTAssertTrue(app.keys["space"].waitForExistence(timeout: 3))
+        sleep(1)
+        let day = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: .now)
+        let expected = "^\(day.month!)월 \(day.day!)일(오전|오후) [0-9]{1,2}:[0-9]{2} b$"
+        XCTAssertNotNil(value.range(of: expected, options: .regularExpression), value)
+        tapUndo()
+        XCTAssertEqual(value, "")
+    }
+
     func testMultilineInsertAndUndo() {
         seed([("", "첫째 줄\n둘째 줄"), ("", "끝 줄바꿈\n")])
         for (index, text) in ["첫째 줄\n둘째 줄", "끝 줄바꿈\n"].enumerated() {

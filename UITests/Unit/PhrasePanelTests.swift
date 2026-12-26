@@ -74,6 +74,21 @@ final class PhrasePanelTests: XCTestCase {
         XCTAssertEqual(picked, [phrases[0].text])
     }
 
+    func testFillsDateWhenPicked() throws {
+        let panel = PhrasePanel(content: .phrases([Phrase(title: "{오늘}", text: "{오늘} {지금}")]), returnTitle: "한글")
+        let calendar = Calendar(identifier: .gregorian)
+        panel.now = { calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 23, minute: 59))! }
+        let window = try show(panel)
+        defer { window.isHidden = true }
+        XCTAssertEqual(try cell(0, panel).accessibilityLabel, "{오늘}, 12월 26일 오후 11:59")
+        var picked: [String] = []
+        panel.onPick = { picked.append($0) }
+        // 판을 열어 둔 사이 날이 바뀌면 누른 때를 쓴다.
+        panel.now = { calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 0, minute: 1))! }
+        panel.tableView(try XCTUnwrap(find("phrase-list", in: panel) as? UITableView), didSelectRowAt: IndexPath(row: 0, section: 0))
+        XCTAssertEqual(picked, ["12월 27일 오전 12:01"])
+    }
+
     func testRowsGrowWithLargeText() throws {
         func height(_ size: UIContentSizeCategory) throws -> CGFloat {
             let panel = PhrasePanel(content: .phrases(phrases), returnTitle: "한글")
