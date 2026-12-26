@@ -281,12 +281,13 @@ private final class PopupView: UIView {
 }
 
 /// 키를 직접 배치하고 터치를 처리한다. 순정 위치는 402pt 폭(iPhone 18 Pro)에서 잰 값이다.
-/// 키 소리(playInputClick)는 입력 뷰가 이 프로토콜을 채택해야 난다. 컨트롤러의 기본 입력 뷰에도 적용한다.
+/// 키 소리(playInputClick)는 입력 뷰가 이 프로토콜을 채택해야 난다. 자판은 컨트롤러의 기본 입력 뷰 위에 놓이므로 거기에 적용한다.
 extension UIInputView: @retroactive UIInputViewAudioFeedback {
     public var enableInputClicksWhenVisible: Bool { true }
 }
 
-final class KeyboardView: UIInputView {
+/// `UIInputView`로 두면 안 된다. UIKit이 한 번 만든 `UIInputView`를 놓지 않아 뜰 때마다 자판이 남는다.
+final class KeyboardView: UIView {
     static let barHeight: CGFloat = 44
     /// 시스템은 서드파티 키보드 아래에 지구본 줄을 따로 두어 화면이 순정보다 17pt 위에서 끝난다.
     /// 아래 여백(순정 13pt)을 없애도 우리 화면 끝(799pt)이 순정 맨 아래 줄 끝(803pt)보다 위라서
@@ -425,7 +426,7 @@ final class KeyboardView: UIInputView {
     private var builtWidth: CGFloat = 0
 
     init() {
-        super.init(frame: CGRect(x: 0, y: 0, width: 402, height: Self.height), inputViewStyle: .default)
+        super.init(frame: CGRect(x: 0, y: 0, width: 402, height: Self.height))
         isMultipleTouchEnabled = true
         // 완전히 투명하면 확장에서 터치를 못 받는다.
         backgroundColor = UIColor(white: 0.5, alpha: 0.001)
@@ -444,6 +445,26 @@ final class KeyboardView: UIInputView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 컨트롤러가 사라진다. 늦게 온 터치나 타이머가 사라진 컨트롤러를 부르지 않게 콜백을 끊고 타이머를 멈춘다.
+    func disconnect() {
+        onAction = nil
+        onTouchDown = nil
+        onCursorMove = nil
+        onCursorEnd = nil
+        onBar = nil
+        onAI = nil
+        canSwipeDelete = nil
+        onLineArm = nil
+        onSpaceArm = nil
+        onMenu = nil
+        onMenuFeedback = nil
+        onSlide = nil
+        // 덮은 화면의 콜백도 컨트롤러를 가리키므로 떼고, 남은 타이머와 눌림 표시를 거둔다.
+        cover = nil
+        emojiSearch = nil
+        cancelKeyTouches()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

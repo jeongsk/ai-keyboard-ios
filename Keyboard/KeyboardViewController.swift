@@ -60,6 +60,13 @@ final class KeyboardViewController: UIInputViewController {
     /// 커서를 뺐다 되돌리는 동안 문맥이 잠시 옛 값으로 보일 수 있다.
     private var settling = false
 
+    /// iOS가 `view`를 놓지 않아, 떼지 않으면 뜰 때마다 자판이 하나씩 남는다.
+    /// 잠깐 사라졌다 다시 나타날 때 비지 않도록 `viewWillDisappear`가 아니라 여기서 뗀다.
+    isolated deinit {
+        keyboard.disconnect()
+        keyboard.removeFromSuperview()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         keyboard.translatesAutoresizingMaskIntoConstraints = false
@@ -677,33 +684,50 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.cover = panel
     }
 
-    private static let seenPasteboardKey = "seenPasteboard"
+    private nonisolated static let seenPasteboardKey = "seenPasteboard"
+    /// 뜰 때마다 컨트롤러가 새로 생기므로 줄은 함께 쓴다. 한 번에 하나만 닿아, 앞에서 본 것을 다시 읽지 않는다.
+    private nonisolated static let pasteboardQueue = DispatchQueue(label: "pasteboard", qos: .userInitiated)
+
+    private enum Copied: Sendable {
+        case nothing, blocked, text(String)
+    }
+
+    /// 새로 복사한 글을 읽는다. 클립보드는 보낸 앱이 늦게 주면 몇 초씩 막히므로 주 스레드에서 부르지 않는다.
+    private nonisolated static func readNewCopy(sensitive: Bool) -> Copied {
+        // 여기부터 types까지는 iOS가 알리지 않는 정보만 본다.
+        let board = UIPasteboard.general
+        let count = board.changeCount
+        let store = UserDefaults.standard
+        guard count != store.object(forKey: seenPasteboardKey) as? Int else { return .nothing }
+        store.set(count, forKey: seenPasteboardKey)
+        // 민감한 칸에 넣으려고 복사한 글과 암호 관리 앱이 숨기라고 한 글은 나중에도 담지 않는다.
+        guard !sensitive, board.hasStrings,
+              !board.types.contains("org.nspasteboard.ConcealedType") else { return .nothing }
+        // iOS가 허용할지 묻는 동안에도 읽기가 멈춰 있다.
+        return board.string.map(Copied.text) ?? .blocked
+    }
 
     /// 저절로 담기를 켰을 때만, 키보드가 뜰 때 새로 복사한 글 하나를 읽는다.
     private func captureClip() {
         guard SharedSettings.autoClips, hasFullAccess else { return }
-        // 여기까지는 iOS가 알리지 않는 정보만 본다.
-        let board = UIPasteboard.general
-        let count = board.changeCount
-        let store = UserDefaults.standard
-        guard count != store.object(forKey: Self.seenPasteboardKey) as? Int else { return }
-        store.set(count, forKey: Self.seenPasteboardKey)
-        // 민감한 칸에 넣으려고 복사한 글과 암호 관리 앱이 숨기라고 한 글은 나중에도 담지 않는다.
-        guard !isSensitiveField, board.hasStrings,
-              !board.types.contains("org.nspasteboard.ConcealedType") else { return }
+        let sensitive = isSensitiveField
         Task { [weak self] in
-            // iOS가 허용할지 묻는 동안 읽기가 멈춰 있어, 자판이 함께 멈추지 않게 밖에서 읽는다.
-            let text = await Task.detached { UIPasteboard.general.string }.value
-            guard let self, SharedSettings.autoClips else { return }
-            guard let text else {
+            let copied = await withCheckedContinuation { done in
+                Self.pasteboardQueue.async { done.resume(returning: Self.readNewCopy(sensitive: sensitive)) }
+            }
+            guard SharedSettings.autoClips else { return }
+            switch copied {
+            case .nothing:
+                break
+            case .blocked:
                 // 묻는 알림이 매번 뜨지 않게 스스로 멈춘다.
                 SharedSettings.autoClips = false
                 SharedSettings.autoClipsStopped = true
-                return
+            case .text(let text):
+                guard let self, !self.isSensitiveField else { return }
+                _ = try? self.clipStore.add(text)
+                (self.keyboard.cover as? ClipPanel)?.content = self.clipContent()
             }
-            guard !self.isSensitiveField else { return }
-            _ = try? self.clipStore.add(text)
-            (self.keyboard.cover as? ClipPanel)?.content = self.clipContent()
         }
     }
 
