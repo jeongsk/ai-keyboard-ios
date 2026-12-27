@@ -54,8 +54,12 @@ final class LandscapeUITests: XCTestCase {
         let q = safari.keys["q"].frame, p = safari.keys["p"].frame, t = safari.keys["t"].frame, y = safari.keys["y"].frame
         print("LANDSCAPE screen \(safari.frame) q \(q) t \(t) y \(y) p \(p) height \(safari.keys["space"].frame)")
         if safari.keys["q"].label != "ㅂ" { tap("language") }
+        XCTAssertFalse(safari.keys["1"].exists, "숫자 줄은 없다")
+        // 화면 아래에서 첫 줄까지. 더 높으면 카카오톡의 입력 칸이 가려진다.
+        XCTAssertLessThan(safari.frame.maxY - q.minY, 190)
         shot("korean")
-        tap("g", "k", "s", "space2", "1", "0", "period")
+        tap("g", "k", "s", "space2", "numbers", "1", "0")
+        tap("numbers", "period")
         XCTAssertEqual(field.value as? String, "한 10.")
         tap("numbers")
         shot("numbers")
@@ -71,6 +75,7 @@ final class LandscapeUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(safari.keys["space2"].waitForNonExistence(timeout: 10), "세로로 돌아오면 한 덩어리")
+        XCTAssertEqual(safari.keys["q"].frame.height, 43, accuracy: 1, "세로 키 높이는 그대로")
         shot("portrait")
     }
 }

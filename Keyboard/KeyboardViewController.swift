@@ -60,6 +60,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 커서를 뺐다 되돌리는 동안 문맥이 잠시 옛 값으로 보일 수 있다.
     private var settling = false
     private let caret = CaretMover()
+    private var heightConstraint: NSLayoutConstraint?
 
     /// iOS가 `view`를 놓지 않아, 떼지 않으면 뜰 때마다 자판이 하나씩 남는다.
     /// 잠깐 사라졌다 다시 나타날 때 비지 않도록 `viewWillDisappear`가 아니라 여기서 뗀다.
@@ -75,6 +76,7 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(keyboard)
         let height = keyboard.heightAnchor.constraint(equalToConstant: KeyboardView.height)
         height.priority = .init(999)
+        heightConstraint = height
         NSLayoutConstraint.activate([
             height,
             keyboard.topAnchor.constraint(equalTo: view.topAnchor),
@@ -193,6 +195,13 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         keyboard.state.needsGlobe = needsInputModeSwitchKey
+        updateHeight()
+    }
+
+    /// 화면을 돌리거나 자판 나누기 설정이 바뀌면 높이도 바꾼다.
+    private func updateHeight() {
+        let height = keyboard.preferredHeight(width: view.bounds.width)
+        if heightConstraint?.constant != height { heightConstraint?.constant = height }
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -281,6 +290,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.longPressEnabled = SharedSettings.longPress
         keyboard.showsHints = SharedSettings.longPressHints
         keyboard.splitEnabled = SharedSettings.landscapeSplit
+        updateHeight()
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain

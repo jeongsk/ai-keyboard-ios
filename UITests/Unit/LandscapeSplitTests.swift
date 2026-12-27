@@ -20,7 +20,7 @@ final class LandscapeSplitTests: XCTestCase {
     }
 
     private func resize(_ width: CGFloat) {
-        view.frame = CGRect(x: 0, y: 0, width: width, height: KeyboardView.height)
+        view.frame = CGRect(x: 0, y: 0, width: width, height: view.preferredHeight(width: width))
         view.layoutIfNeeded()
     }
 
@@ -51,7 +51,7 @@ final class LandscapeSplitTests: XCTestCase {
                     view.state.plane = plane
                     view.state.needsGlobe = globe
                     let all = Array(frames)
-                    XCTAssertGreaterThan(all.count, 35, "\(width) \(plane)")
+                    XCTAssertGreaterThan(all.count, 30, "\(width) \(plane)")
                     for (index, a) in all.enumerated() {
                         XCTAssertTrue(view.bounds.contains(a.value), "\(width) \(a)")
                         for b in all[(index + 1)...] {
@@ -64,12 +64,15 @@ final class LandscapeSplitTests: XCTestCase {
     }
 
     func testEveryKeyTypesItself() {
-        for (id, frame) in frames where id.count == 1 {
-            actions = []
-            tap(CGPoint(x: frame.midX, y: frame.midY))
-            let character = Character(id)
-            XCTAssertEqual(actions, [character.isLetter ? .letter(character) : .symbol(id)], id)
+        for plane in [KeyboardState.Plane.letters, .numbers, .symbols] {
+            view.state.plane = plane
+            for (id, frame) in frames where id.count == 1 {
+                actions = []
+                tap(CGPoint(x: frame.midX, y: frame.midY))
+                XCTAssertEqual(actions, [plane == .letters ? .letter(Character(id)) : .symbol(id)], id)
+            }
         }
+        view.state.plane = .letters
         actions = []
         tap(center("comma"))
         tap(center("period"))
@@ -77,7 +80,7 @@ final class LandscapeSplitTests: XCTestCase {
     }
 
     func testMiddleTypesNothing() {
-        for y in stride(from: KeyboardView.barHeight + 1, to: KeyboardView.height, by: 3) {
+        for y in stride(from: KeyboardView.barHeight + 1, to: view.bounds.height, by: 3) {
             tap(CGPoint(x: view.bounds.midX, y: y))
         }
         // ㅅ 바로 옆 빈 곳을 눌러도 안쪽으로 나온 아랫줄 ㅎ이 들어가지 않는다.
@@ -96,6 +99,24 @@ final class LandscapeSplitTests: XCTestCase {
         view.touchMove(ObjectIdentifier(finger), to: CGPoint(x: view.bounds.midX, y: center("t").y))
         view.touchUp(ObjectIdentifier(finger))
         XCTAssertEqual(actions, [.letter("t")])
+    }
+
+    /// 숫자 줄은 없고, 판마다 세로 배치와 같은 글자가 있다.
+    func testEachPlaneHasTheSameCharactersAsPortrait() {
+        for plane in [KeyboardState.Plane.letters, .numbers, .symbols] {
+            view.state.plane = plane
+            resize(724)
+            let split = Set(frames.keys.filter { $0.count == 1 })
+            resize(402)
+            XCTAssertEqual(split, Set(frames.keys.filter { $0.count == 1 }), "\(plane)")
+        }
+    }
+
+    func testOnlyTheSplitKeyboardIsLower() {
+        XCTAssertEqual(view.preferredHeight(width: 724), KeyboardView.splitHeight)
+        XCTAssertEqual(view.preferredHeight(width: 440), KeyboardView.height)
+        view.splitEnabled = false
+        XCTAssertEqual(view.preferredHeight(width: 724), KeyboardView.height)
     }
 
     func testBothSpacesWork() {
