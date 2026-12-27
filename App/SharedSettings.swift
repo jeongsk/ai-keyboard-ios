@@ -64,6 +64,7 @@ enum SharedSettings {
     static let doubleTapIntervalKey = "doubleTapInterval"
     static let longPressKey = "longPress"
     static let longPressHintsKey = "longPressHints"
+    static let landscapeSplitKey = "landscapeSplit"
     static let learningKey = "learning"
     static let clipsKey = "clips"
     static let autoClipsKey = "autoClips"
@@ -100,6 +101,8 @@ enum SharedSettings {
     static var longPress: Bool { flag(longPressKey, default: true) }
     /// 키 모서리에 그 숫자·기호를 작게 적기. 기본 켜짐. 길게 누르기를 끄면 이 값과 관계없이 보이지 않는다.
     static var longPressHints: Bool { flag(longPressHintsKey, default: true) }
+    /// 가로 화면에서 자판을 좌우로 나눈다.
+    static var landscapeSplit: Bool { flag(landscapeSplitKey, default: true) }
     static var slideTyping: Bool { flag(slideTypingKey, default: false) }
     /// 자주 쓰는 단어 기억하기. 기본 켜짐.
     static var learning: Bool { flag(learningKey, default: true) }

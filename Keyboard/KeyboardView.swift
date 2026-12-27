@@ -331,6 +331,17 @@ final class KeyboardView: UIView {
     var showsHints = false {
         didSet { if showsHints != oldValue { rebuild() } }
     }
+    /// 가로 화면에서 자판을 좌우로 나누고 숫자 줄을 더한다. 끄면 세로 배치를 늘려 쓴다.
+    var splitEnabled = false {
+        didSet {
+            guard splitEnabled != oldValue else { return }
+            if bounds.width >= Self.splitWidth { cancelKeyTouches() }
+            rebuild()
+        }
+    }
+    /// 이보다 넓으면 가로 화면이다. 세로는 가장 넓은 iPhone도 440pt다.
+    static let splitWidth: CGFloat = 560
+    private var isSplit: Bool { splitEnabled && bounds.width >= Self.splitWidth }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     /// 커서를 한 글자, 한 줄 옮기는 데 끄는 거리.
@@ -472,7 +483,11 @@ final class KeyboardView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.width != builtWidth { rebuild() }
+        if bounds.width != builtWidth {
+            // 화면을 돌려 배치가 달라지면 누르고 있던 키는 버린다.
+            if builtWidth > 0, splitEnabled, (builtWidth >= Self.splitWidth) != isSplit { cancelKeyTouches() }
+            rebuild()
+        }
         layoutAI()
     }
 
@@ -566,6 +581,128 @@ final class KeyboardView: UIView {
     }
 
     private func makeKeys(width: CGFloat) -> [Key] {
+        isSplit ? makeSplitKeys(width: width) : makeFullKeys(width: width)
+    }
+
+    /// 가로 화면: 양쪽 엄지에 맞춰 좌우로 나누고 맨 위에 숫자 줄을 둔다. 전체 높이는 세로 배치와 같다.
+    private func makeSplitKeys(width: CGFloat) -> [Key] {
+        let margin: CGFloat = 6.67, gap: CGFloat = 6
+        let half = width * 0.395
+        let pitch = (half + gap) / 5
+        /// 줄마다 위치와 높이. 숫자 줄만 조금 낮다.
+        func row(_ index: Int) -> (y: CGFloat, height: CGFloat) {
+            index == 0 ? (Self.barHeight + 8, 30) : (Self.barHeight + 45 + CGFloat(index - 1) * 42, 35)
+        }
+        /// 왼쪽이나 오른쪽 반에서 `from`번째 칸부터 `count`칸.
+        func frame(_ index: Int, right: Bool, _ from: CGFloat, _ count: CGFloat) -> CGRect {
+            let left = right ? width - margin - half : margin
+            return CGRect(x: left + from * pitch, y: row(index).y, width: count * pitch - gap, height: row(index).height)
+        }
+        var keys: [Key] = []
+        func symbols(_ index: Int, _ list: String, right: Bool, from: CGFloat = 0, span: CGFloat = 1) {
+            for (offset, character) in list.enumerated() {
+                let text = String(character)
+                keys.append(Key(id: text, action: .symbol(text), frame: frame(index, right: right, from + CGFloat(offset) * span, span),
+                                title: text, fontSize: index == 0 ? 19 : 22, label: text))
+            }
+        }
+        func letters(_ index: Int, _ list: String, right: Bool, from: CGFloat) {
+            for (offset, letter) in list.enumerated() {
+                keys.append(letterKey(letter, frame: frame(index, right: right, from + CGFloat(offset), 1)))
+            }
+        }
+
+        symbols(0, "12345", right: false)
+        symbols(0, "67890", right: true)
+        let side = frame(3, right: false, 0, 1.5)
+        switch state.plane {
+        case .letters:
+            letters(1, "qwert", right: false, from: 0)
+            letters(1, "yuiop", right: true, from: 0)
+            letters(2, "asdfg", right: false, from: 0.5)
+            letters(2, "hjkl", right: true, from: 0.5)
+            keys.append(shiftKey(side))
+            letters(3, "zxcv", right: false, from: 1.5)
+            letters(3, "bnm", right: true, from: 0.5)
+        case .numbers, .symbols:
+            let isNumbers = state.plane == .numbers
+            symbols(1, isNumbers ? "-/:;(" : "_\\|~<", right: false)
+            symbols(1, isNumbers ? ")₩&@\"" : ">$£¥•", right: true)
+            symbols(2, "[]{}#", right: false)
+            symbols(2, "%^*+=", right: true)
+            keys.append(symbolsKey(side))
+            symbols(3, ".,?", right: false, from: 1.5, span: 4 / 3)
+            symbols(3, "!'", right: true, from: 0.5, span: 1.5)
+        }
+        keys.append(deleteKey(frame(3, right: true, 3.5, 1.5)))
+
+        let toLetters = state.plane != .letters
+        keys.append(planeKey(frame(4, right: false, 0, toLetters ? 2 : 1)))
+        if !toLetters { keys.append(languageKey(frame(4, right: false, 1, 1))) }
+        globeButton.isHidden = isCovered || !state.needsGlobe
+        // iOS가 지구본을 따로 보여 주지 않으면 쉼표 자리를 내준다.
+        if state.needsGlobe {
+            globeButton.frame = frame(4, right: false, 2, 1)
+        } else {
+            keys.append(Key(id: "comma", action: .symbol(","), frame: frame(4, right: false, 2, 1), title: ",", label: ","))
+        }
+        keys.append(spaceKey(frame(4, right: false, 3, 2.5)))
+        keys.append(spaceKey(frame(4, right: true, -0.5, 3), id: "space2"))
+        keys.append(Key(id: "period", action: .symbol("."), frame: frame(4, right: true, 2.5, 1), title: ".", label: "."))
+        keys.append(returnKey(frame(4, right: true, 3.5, 1.5)))
+        return keys
+    }
+
+    // 두 배치가 함께 쓰는 키.
+
+    private func letterKey(_ letter: Character, frame: CGRect) -> Key {
+        let typed = state.shifted ? Character(letter.uppercased()) : letter
+        let title = state.korean ? String(Self.jamo[typed] ?? Self.jamo[letter]!) : String(typed)
+        // 순정 획을 3배율 픽셀로 재서 맞춘 크기. 소문자만 크다.
+        return Key(id: String(letter), action: .letter(letter), frame: frame, title: title,
+                   fontSize: state.korean || state.shifted ? 22 : 24.5, label: title, alternate: Self.alternates[letter])
+    }
+
+    private func shiftKey(_ frame: CGRect) -> Key {
+        Key(id: "shift", action: .shift, frame: frame,
+            symbol: state.capsLocked ? "capslock.fill" : (state.shifted ? "shift.fill" : "shift"),
+            label: state.capsLocked ? "대문자 고정" : "시프트")
+    }
+
+    /// 숫자판과 기호판을 오가는 키.
+    private func symbolsKey(_ frame: CGRect) -> Key {
+        let isNumbers = state.plane == .numbers
+        return Key(id: "symbols", action: isNumbers ? .symbols : .numbers, frame: frame,
+                   title: isNumbers ? "#+=" : "123", fontSize: isNumbers ? 14 : 18, label: isNumbers ? "기호" : "숫자")
+    }
+
+    private func deleteKey(_ frame: CGRect) -> Key {
+        Key(id: "delete", action: .backspace, frame: frame, symbol: "delete.left", label: "삭제")
+    }
+
+    /// 글자판과 숫자판을 오가는 키.
+    private func planeKey(_ frame: CGRect) -> Key {
+        let toLetters = state.plane != .letters
+        return Key(id: "numbers", action: toLetters ? .letters : .numbers, frame: frame,
+                   title: toLetters ? (state.korean ? "한글" : "ABC") : "123", fontSize: toLetters ? 14 : 18,
+                   label: toLetters ? "문자" : "숫자")
+    }
+
+    private func languageKey(_ frame: CGRect) -> Key {
+        Key(id: "language", action: .language, frame: frame, title: "한/영", fontSize: 14, label: "한영 전환")
+    }
+
+    private func spaceKey(_ frame: CGRect, id: String = "space") -> Key {
+        Key(id: id, action: .space, frame: frame, title: "", label: "스페이스", mark: state.korean ? "한" : "A")
+    }
+
+    private func returnKey(_ frame: CGRect) -> Key {
+        let title = Self.returnTitle(state.returnType)
+        return Key(id: "return", action: .newline, frame: frame, title: title ?? "", symbol: title == nil ? "return.left" : nil,
+                   fontSize: 16, label: title ?? "줄바꿈", prominent: title != nil)
+    }
+
+    private func makeFullKeys(width: CGFloat) -> [Key] {
         let margin: CGFloat = 6.67, gap: CGFloat = 6, height: CGFloat = 43
         let unit = (width - margin * 2 - gap * 9) / 10
         func y(_ row: Int) -> CGFloat { Self.barHeight + 8 + CGFloat(row) * 54 }
@@ -583,25 +720,18 @@ final class KeyboardView: UIView {
 
         let sideWidth = unit + 12
         let side = CGRect(x: margin, y: y(2), width: sideWidth, height: height)
-        let delete = Key(id: "delete", action: .backspace,
-                         frame: CGRect(x: width - margin - sideWidth - 0.33, y: y(2), width: sideWidth + 0.33, height: height),
-                         symbol: "delete.left", label: "삭제")
+        let delete = deleteKey(CGRect(x: width - margin - sideWidth - 0.33, y: y(2), width: sideWidth + 0.33, height: height))
 
         switch state.plane {
         case .letters:
             for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
-                let list = letters.map { letter -> (String, KeyAction, String, String) in
-                    let typed = state.shifted ? Character(letter.uppercased()) : letter
-                    let title = state.korean ? String(Self.jamo[typed] ?? Self.jamo[letter]!) : String(typed)
-                    return (String(letter), .letter(letter), title, title)
+                var x = centered(letters.count, unit)
+                for letter in letters {
+                    keys.append(letterKey(letter, frame: CGRect(x: x, y: y(row), width: unit, height: height)))
+                    x += unit + gap
                 }
-                // 순정 획을 3배율 픽셀로 재서 맞춘 크기. 소문자만 크다.
-                characters(row, list, width: unit, size: state.korean || state.shifted ? 22 : 24.5)
             }
-            for index in keys.indices { keys[index].alternate = Self.alternates[Character(keys[index].id)] }
-            keys.append(Key(id: "shift", action: .shift, frame: side,
-                            symbol: state.capsLocked ? "capslock.fill" : (state.shifted ? "shift.fill" : "shift"),
-                            label: state.capsLocked ? "대문자 고정" : "시프트"))
+            keys.append(shiftKey(side))
         case .numbers, .symbols:
             let isNumbers = state.plane == .numbers
             let rows = isNumbers
@@ -612,9 +742,7 @@ final class KeyboardView: UIView {
             }
             let punctuation = [".", ",", "?", "!", "'"]
             characters(2, punctuation.map { ($0, .symbol($0), $0, $0) }, width: unit + 16, size: 22)
-            keys.append(Key(id: "symbols", action: isNumbers ? .symbols : .numbers, frame: side,
-                            title: isNumbers ? "#+=" : "123", fontSize: isNumbers ? 14 : 18,
-                            label: isNumbers ? "기호" : "숫자"))
+            keys.append(symbolsKey(side))
         }
         keys.append(delete)
 
@@ -623,13 +751,10 @@ final class KeyboardView: UIView {
         let small = (edge - gap) / 2
         func bottom(_ x: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: y(3), width: w, height: height) }
         let toLetters = state.plane != .letters
-        keys.append(Key(id: "numbers", action: toLetters ? .letters : .numbers, frame: bottom(margin, toLetters ? edge : small),
-                        title: toLetters ? (state.korean ? "한글" : "ABC") : "123", fontSize: toLetters ? 14 : 18,
-                        label: toLetters ? "문자" : "숫자"))
+        keys.append(planeKey(bottom(margin, toLetters ? edge : small)))
         // 숫자·기호판에서는 '한글'과 '한/영'이 같은 키처럼 보여, '한글' 하나로 두 자리를 채운다.
         if !toLetters {
-            keys.append(Key(id: "language", action: .language, frame: bottom(margin + small + gap, small),
-                            title: "한/영", fontSize: 14, label: "한영 전환"))
+            keys.append(languageKey(bottom(margin + small + gap, small)))
         }
         var spaceX = margin + edge + gap
         globeButton.isHidden = isCovered || !state.needsGlobe
@@ -638,12 +763,8 @@ final class KeyboardView: UIView {
             spaceX += small + gap
         }
         let returnX = width - margin - edge
-        keys.append(Key(id: "space", action: .space, frame: bottom(spaceX, returnX - gap - spaceX),
-                        title: "", label: "스페이스", mark: state.korean ? "한" : "A"))
-        let returnTitle = Self.returnTitle(state.returnType)
-        keys.append(Key(id: "return", action: .newline, frame: bottom(returnX, edge),
-                        title: returnTitle ?? "", symbol: returnTitle == nil ? "return.left" : nil, fontSize: 16,
-                        label: returnTitle ?? "줄바꿈", prominent: returnTitle != nil))
+        keys.append(spaceKey(bottom(spaceX, returnX - gap - spaceX)))
+        keys.append(returnKey(bottom(returnX, edge)))
         return keys
     }
 
@@ -702,7 +823,13 @@ final class KeyboardView: UIView {
         func distance(_ r: CGRect) -> CGFloat {
             hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
         }
-        return keys.min { distance($0.frame) < distance($1.frame) }
+        guard isSplit else { return keys.min { distance($0.frame) < distance($1.frame) } }
+        // 나눈 자판은 줄을 먼저 고른다. 안쪽으로 튀어나온 아래윗줄 키가 가운데 빈 곳을 받지 않게 한다.
+        func rowDistance(_ r: CGRect) -> CGFloat { max(r.minY - point.y, 0, point.y - r.maxY) }
+        let near = keys.map { rowDistance($0.frame) }.min() ?? 0
+        guard let key = keys.filter({ rowDistance($0.frame) == near }).min(by: { distance($0.frame) < distance($1.frame) }) else { return nil }
+        let inward = key.frame.midX < bounds.midX ? point.x - key.frame.maxX : key.frame.minX - point.x
+        return inward > 8 ? nil : key
     }
 
     private var isCursorMode: Bool {
@@ -792,7 +919,11 @@ final class KeyboardView: UIView {
     }
 
     private func setSpaceArmed(_ armed: Bool) {
-        keyViews["space"]?.spacePrompt = armed ? (state.korean ? "English" : "한국어") : nil
+        // 나눈 자판에는 스페이스가 둘이다. 누른 쪽에만 보인다.
+        for key in keys where key.action == .space {
+            let held = armed && touches.values.contains { $0.key.id == key.id }
+            keyViews[key.id]?.spacePrompt = held ? (state.korean ? "English" : "한국어") : nil
+        }
     }
 
     func touchDown(_ id: TouchID, at point: CGPoint) {
@@ -821,7 +952,8 @@ final class KeyboardView: UIView {
         switch key.action {
         case .letter:
             if longPressEnabled { startAlternateTimer(id) }
-            if slideEnabled, touches.isEmpty, !isVoiceOverRunning() { slide = SlideTracker(id: id, at: point) }
+            // 나눈 자판에서는 가운데를 건너 긋기 어렵다.
+            if slideEnabled, !isSplit, touches.isEmpty, !isVoiceOverRunning() { slide = SlideTracker(id: id, at: point) }
         case .backspace:
             mode = .delete(startX: point.x, swiping: false, armed: false)
             startDeleting()

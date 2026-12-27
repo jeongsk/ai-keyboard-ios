@@ -51,6 +51,7 @@ struct BackupSetting: Sendable {
         flag(SharedSettings.spaceSwipeKey, "스페이스 밀어 한/영 전환") { SharedSettings.spaceSwipe },
         flag(SharedSettings.longPressKey, "길게 눌러 숫자·기호") { SharedSettings.longPress },
         flag(SharedSettings.longPressHintsKey, "키에 작게 표시") { SharedSettings.longPressHints },
+        flag(SharedSettings.landscapeSplitKey, "가로 화면에서 자판 나누기") { SharedSettings.landscapeSplit },
         flag(SharedSettings.doubleTapKey, "두 번 눌러 쌍자음·ㅒ·ㅖ") { SharedSettings.doubleTap },
         BackupSetting(key: SharedSettings.doubleTapIntervalKey, title: "두 번 누르기 간격", current: { .int(SharedSettings.doubleTapInterval.rawValue) }) {
             if case .int(let raw) = $0 { DoubleTapInterval(rawValue: raw)?.title } else { nil }

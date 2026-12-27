@@ -280,6 +280,7 @@ final class KeyboardViewController: UIInputViewController {
         session.doubleTapWindow = SharedSettings.doubleTapInterval.seconds
         keyboard.longPressEnabled = SharedSettings.longPress
         keyboard.showsHints = SharedSettings.longPressHints
+        keyboard.splitEnabled = SharedSettings.landscapeSplit
         session.conversionEnabled = SharedSettings.autoConvert && correctable
         session.correctionEnabled = SharedSettings.autoCorrect && correctable
         session.suggestionsEnabled = SharedSettings.suggestions && !plain
