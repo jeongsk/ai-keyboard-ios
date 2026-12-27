@@ -100,7 +100,7 @@ final class SpaceSwipeTests: XCTestCase {
     func testArmedStaysWithoutCursorAfterDelay() {
         var moves: [Int] = []
         var ends = 0
-        view.onCursorMove = { moves.append($0) }
+        view.onCursorMove = { dx, _ in moves.append(dx) }
         view.onCursorEnd = { ends += 1 }
         let finger = Finger()
         down(finger, "space")
@@ -116,7 +116,7 @@ final class SpaceSwipeTests: XCTestCase {
     func testLongPressThenDragMovesCursorOnly() {
         var moves: [Int] = []
         var ends = 0
-        view.onCursorMove = { moves.append($0) }
+        view.onCursorMove = { dx, _ in moves.append(dx) }
         view.onCursorEnd = { ends += 1 }
         let finger = Finger()
         down(finger, "space")
@@ -227,7 +227,7 @@ final class SpaceSwipeTests: XCTestCase {
 
     func testRedrawWhileHoldingStillMovesCursor() {
         var moves: [Int] = []
-        view.onCursorMove = { moves.append($0) }
+        view.onCursorMove = { dx, _ in moves.append(dx) }
         let finger = Finger()
         down(finger, "space")
         redraw()

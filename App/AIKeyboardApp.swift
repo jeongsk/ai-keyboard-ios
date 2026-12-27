@@ -38,6 +38,8 @@ struct AIKeyboardApp: App {
                 // 시험용 입력 칸 화면. launch argument로만 보인다.
                 if ProcessInfo.processInfo.arguments.contains("-fields") {
                     FieldsView()
+                } else if ProcessInfo.processInfo.arguments.contains("-lines") {
+                    LinesView()
                 } else {
                     ContentView()
                 }
@@ -228,5 +230,18 @@ private struct FieldsView: View {
             TextField("교정 끔", text: $plain).autocorrectionDisabled().accessibilityIdentifier("noCorrection")
             TextField("전화번호", text: $phone).textContentType(.telephoneNumber).accessibilityIdentifier("phone")
         }
+    }
+}
+
+/// 시험용: 커서를 위아래로 옮겨 볼 여러 줄 칸.
+private struct LinesView: View {
+    @State private var text = ProcessInfo.processInfo.environment["LINES_TEXT"] ?? ""
+
+    var body: some View {
+        TextEditor(text: $text)
+            .autocorrectionDisabled()
+            .frame(height: 320)
+            .accessibilityIdentifier("lines")
+        Spacer()
     }
 }

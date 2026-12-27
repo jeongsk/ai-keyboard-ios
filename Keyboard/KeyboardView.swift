@@ -297,7 +297,8 @@ final class KeyboardView: UIView {
     var onAction: ((KeyAction) -> Void)?
     /// 키를 누르는 순간(소리·진동).
     var onTouchDown: (() -> Void)?
-    var onCursorMove: ((Int) -> Void)?
+    /// 커서를 옆으로 몇 글자, 아래로 몇 줄 옮길지(왼쪽과 위는 음수).
+    var onCursorMove: ((_ dx: Int, _ dy: Int) -> Void)?
     var onCursorEnd: (() -> Void)?
     var onBar: ((Int) -> Void)?
     /// AI 줄 버튼. 요청·취소는 컨트롤러가 한다.
@@ -332,6 +333,9 @@ final class KeyboardView: UIView {
     }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
+    /// 커서를 한 글자, 한 줄 옮기는 데 끄는 거리.
+    static let cursorColumn: CGFloat = 9
+    static let cursorLine: CGFloat = 18
     let globeButton = UIButton(type: .system)
 
     var state = KeyboardState() {
@@ -388,7 +392,7 @@ final class KeyboardView: UIView {
         case shift          // shift를 누르고 있음(글자로 끌 수도 있다)
         case delete(startX: CGFloat, swiping: Bool, armed: Bool)
         case space(start: CGPoint, armed: Bool, wasArmed: Bool)
-        case cursor(lastX: CGFloat)
+        case cursor(last: CGPoint)
         case peek(from: KeyboardState.Plane, start: String) // 123을 누른 채 끌기
         case slide          // 글자 위를 미끄러지는 중
     }
@@ -857,13 +861,21 @@ final class KeyboardView: UIView {
             return
         }
         switch held.mode {
-        case .cursor(let lastX):
-            let steps = Int((point.x - lastX) / 9)
-            if steps != 0 {
-                held.mode = .cursor(lastX: lastX + CGFloat(steps) * 9)
-                touches[id] = held
-                onCursorMove?(steps)
+        case .cursor(var last):
+            let dx = Int((point.x - last.x) / Self.cursorColumn)
+            let dy = Int((point.y - last.y) / Self.cursorLine)
+            guard dx != 0 || dy != 0 else { return }
+            last.x += CGFloat(dx) * Self.cursorColumn
+            last.y += CGFloat(dy) * Self.cursorLine
+            // 한쪽으로 끌 때 조금씩 비껴 가는 것은 잊어, 옆으로 길게 끌어도 줄이 바뀌지 않게 한다.
+            func forget(_ value: inout CGFloat, toward now: CGFloat, by limit: CGFloat) {
+                value += min(max(now - value, -limit), limit)
             }
+            if dy == 0 { forget(&last.y, toward: point.y, by: CGFloat(abs(dx)) * Self.cursorColumn / 3) }
+            if dx == 0 { forget(&last.x, toward: point.x, by: CGFloat(abs(dy)) * Self.cursorLine / 3) }
+            held.mode = .cursor(last: last)
+            touches[id] = held
+            onCursorMove?(dx, dy)
         case .press, .peek, .shift:
             // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
             guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
@@ -1112,7 +1124,7 @@ final class KeyboardView: UIView {
                 default:
                     return
                 }
-                held.mode = .cursor(lastX: held.location.x)
+                held.mode = .cursor(last: held.location)
                 self.touches[id] = held
                 self.keyViews.values.forEach { $0.isFaded = true }
             }

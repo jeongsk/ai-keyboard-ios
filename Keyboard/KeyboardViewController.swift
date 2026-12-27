@@ -59,10 +59,12 @@ final class KeyboardViewController: UIInputViewController {
     private let storeQueue = DispatchQueue(label: "user-store", qos: .utility)
     /// 커서를 뺐다 되돌리는 동안 문맥이 잠시 옛 값으로 보일 수 있다.
     private var settling = false
+    private let caret = CaretMover()
 
     /// iOS가 `view`를 놓지 않아, 떼지 않으면 뜰 때마다 자판이 하나씩 남는다.
     /// 잠깐 사라졌다 다시 나타날 때 비지 않도록 `viewWillDisappear`가 아니라 여기서 뗀다.
     isolated deinit {
+        caret.cancel()
         keyboard.disconnect()
         keyboard.removeFromSuperview()
     }
@@ -83,19 +85,26 @@ final class KeyboardViewController: UIInputViewController {
 
         keyboard.onAction = { [unowned self] in handle($0) }
         keyboard.onTouchDown = { [unowned self] in
+            caret.cancel()
             UIDevice.current.playInputClick()
             tapHaptic()
         }
         keyboard.onCursorMove = { [unowned self] in
             // 이모지를 찾는 동안에는 글 칸을 건드리지 않는다.
             guard emojiQuery == nil else { return }
-            textDocumentProxy.adjustTextPosition(byCharacterOffset: $0)
+            caret.move(dx: $0, dy: $1)
         }
         keyboard.onCursorEnd = { [unowned self] in
             guard emojiQuery == nil else { return }
-            session.reset()
-            update()
+            caret.finish { [unowned self] in
+                session.reset()
+                update()
+            }
         }
+        caret.context = { [unowned self] in
+            (textDocumentProxy.documentContextBeforeInput ?? "", textDocumentProxy.documentContextAfterInput ?? "")
+        }
+        caret.adjust = { [unowned self] in textDocumentProxy.adjustTextPosition(byCharacterOffset: $0) }
         keyboard.onBar = { [unowned self] in tapBar($0) }
         keyboard.onSlide = { [unowned self] in handleSlide($0) }
         keyboard.onAI = { [unowned self] in handleAI($0) }
@@ -159,6 +168,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        caret.cancel()
         cancelAI()
         if keyboard.ai != .hidden { keyboard.ai = .hidden }
         keyboard.cover = nil
@@ -187,6 +197,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
+        caret.contextChanged()
         // 커서를 뺐다 되돌리는 동안의 중간 문맥으로 단어 상태나 AI 미리 보기를 취소하지 않는다.
         guard !settling else { return }
         session.textDidChange()
@@ -196,6 +207,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
+        caret.contextChanged()
         guard !settling else { return }
         session.textDidChange()
         checkAIAfterTextChange()
