@@ -197,7 +197,7 @@ final class SlideTests: XCTestCase {
         view.state.plane = .letters
         actions = []
         var moved = 0
-        view.onCursorMove = { moved += $0 }
+        view.onCursorMove = { dx, _ in moved += dx }
         down(finger, "space")
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
         view.touchMove(ObjectIdentifier(finger), to: CGPoint(x: center("space").x + 90, y: center("space").y))
