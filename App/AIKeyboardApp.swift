@@ -10,7 +10,7 @@ struct AIKeyboardApp: App {
         if arguments.contains("-reset") {
             for key in [SharedSettings.autoConvertKey, SharedSettings.autoCorrectKey, SharedSettings.suggestionsKey, SharedSettings.emojiHintsKey,
                         SharedSettings.spaceSwipeKey, SharedSettings.slideTypingKey, SharedSettings.doubleTapKey, SharedSettings.doubleTapIntervalKey,
-                        SharedSettings.longPressKey, SharedSettings.longPressHintsKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
+                        SharedSettings.longPressKey, SharedSettings.longPressHintsKey, SharedSettings.landscapeSplitKey, SharedSettings.hapticsKey, SharedSettings.hapticStrengthKey,
                         SharedSettings.learningKey, SharedSettings.exceptionsKey, SharedSettings.clipsKey, SharedSettings.autoClipsKey,
                         SharedSettings.autoClipsStoppedKey, SharedSettings.fullAccessSeenKey,
                         SharedSettings.aiEnabledKey, SharedSettings.aiEngineRefineKey, SharedSettings.aiEngineToneKey,
@@ -65,6 +65,7 @@ struct ContentView: View {
     @AppStorage(SharedSettings.autoCorrectKey, store: SharedSettings.defaults) private var autoCorrect = true
     @AppStorage(SharedSettings.suggestionsKey, store: SharedSettings.defaults) private var suggestions = true
     @AppStorage(SharedSettings.emojiHintsKey, store: SharedSettings.defaults) private var emojiHints = true
+    @AppStorage(SharedSettings.landscapeSplitKey, store: SharedSettings.defaults) private var landscapeSplit = true
     @AppStorage(SharedSettings.spaceSwipeKey, store: SharedSettings.defaults) private var spaceSwipe = true
     @AppStorage(SharedSettings.doubleTapKey, store: SharedSettings.defaults) private var doubleTap = false
     @AppStorage(SharedSettings.doubleTapIntervalKey, store: SharedSettings.defaults) private var doubleTapInterval = DoubleTapInterval.medium
@@ -108,6 +109,8 @@ struct ContentView: View {
                 }
                 Section {
                     Toggle("한/영 자동 변환", isOn: $autoConvert)
+                    Toggle("가로 화면에서 자판 나누기", isOn: $landscapeSplit)
+                        .accessibilityIdentifier("landscapeSplit")
                     Toggle("스페이스 밀어 한/영 전환", isOn: $spaceSwipe)
                     Toggle("자동 교정", isOn: $autoCorrect)
                     Toggle("추천 단어", isOn: $suggestions)
