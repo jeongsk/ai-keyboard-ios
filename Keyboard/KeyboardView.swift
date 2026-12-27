@@ -293,6 +293,8 @@ final class KeyboardView: UIView {
     /// 아래 여백(순정 13pt)을 없애도 우리 화면 끝(799pt)이 순정 맨 아래 줄 끝(803pt)보다 위라서
     /// 키는 순정보다 4pt 위에 놓인다.
     static let height: CGFloat = 257
+    /// 나눈 자판의 높이. 가로 화면은 낮아서 더 높으면 카카오톡의 입력 칸이 제목 줄 뒤로 밀려 가려진다.
+    static let splitHeight: CGFloat = 211
 
     var onAction: ((KeyAction) -> Void)?
     /// 키를 누르는 순간(소리·진동).
@@ -331,7 +333,7 @@ final class KeyboardView: UIView {
     var showsHints = false {
         didSet { if showsHints != oldValue { rebuild() } }
     }
-    /// 가로 화면에서 자판을 좌우로 나누고 숫자 줄을 더한다. 끄면 세로 배치를 늘려 쓴다.
+    /// 가로 화면에서 자판을 좌우로 나눈다. 끄면 세로 배치를 늘려 쓴다.
     var splitEnabled = false {
         didSet {
             guard splitEnabled != oldValue else { return }
@@ -342,6 +344,9 @@ final class KeyboardView: UIView {
     /// 이보다 넓으면 가로 화면이다. 세로는 가장 넓은 iPhone도 440pt다.
     static let splitWidth: CGFloat = 560
     private var isSplit: Bool { splitEnabled && bounds.width >= Self.splitWidth }
+    func preferredHeight(width: CGFloat) -> CGFloat {
+        splitEnabled && width >= Self.splitWidth ? Self.splitHeight : Self.height
+    }
     static let swipeStart: CGFloat = 10
     static let swipeArm: CGFloat = 40
     /// 커서를 한 글자, 한 줄 옮기는 데 끄는 거리.
@@ -584,26 +589,23 @@ final class KeyboardView: UIView {
         isSplit ? makeSplitKeys(width: width) : makeFullKeys(width: width)
     }
 
-    /// 가로 화면: 양쪽 엄지에 맞춰 좌우로 나누고 맨 위에 숫자 줄을 둔다. 전체 높이는 세로 배치와 같다.
+    /// 가로 화면: 양쪽 엄지에 맞춰 좌우로 나눈다. 줄과 글자는 세로 배치와 같고 키가 낮다.
     private func makeSplitKeys(width: CGFloat) -> [Key] {
         let margin: CGFloat = 6.67, gap: CGFloat = 6
         let half = width * 0.395
         let pitch = (half + gap) / 5
-        /// 줄마다 위치와 높이. 숫자 줄만 조금 낮다.
-        func row(_ index: Int) -> (y: CGFloat, height: CGFloat) {
-            index == 0 ? (Self.barHeight + 8, 30) : (Self.barHeight + 45 + CGFloat(index - 1) * 42, 35)
-        }
         /// 왼쪽이나 오른쪽 반에서 `from`번째 칸부터 `count`칸.
         func frame(_ index: Int, right: Bool, _ from: CGFloat, _ count: CGFloat) -> CGRect {
             let left = right ? width - margin - half : margin
-            return CGRect(x: left + from * pitch, y: row(index).y, width: count * pitch - gap, height: row(index).height)
+            return CGRect(x: left + from * pitch, y: Self.barHeight + 4 + CGFloat(index) * 42,
+                          width: count * pitch - gap, height: 35)
         }
         var keys: [Key] = []
         func symbols(_ index: Int, _ list: String, right: Bool, from: CGFloat = 0, span: CGFloat = 1) {
             for (offset, character) in list.enumerated() {
                 let text = String(character)
                 keys.append(Key(id: text, action: .symbol(text), frame: frame(index, right: right, from + CGFloat(offset) * span, span),
-                                title: text, fontSize: index == 0 ? 19 : 22, label: text))
+                                title: text, fontSize: 22, label: text))
             }
         }
         func letters(_ index: Int, _ list: String, right: Bool, from: CGFloat) {
@@ -612,44 +614,42 @@ final class KeyboardView: UIView {
             }
         }
 
-        symbols(0, "12345", right: false)
-        symbols(0, "67890", right: true)
-        let side = frame(3, right: false, 0, 1.5)
+        let side = frame(2, right: false, 0, 1.5)
         switch state.plane {
         case .letters:
-            letters(1, "qwert", right: false, from: 0)
-            letters(1, "yuiop", right: true, from: 0)
-            letters(2, "asdfg", right: false, from: 0.5)
-            letters(2, "hjkl", right: true, from: 0.5)
+            letters(0, "qwert", right: false, from: 0)
+            letters(0, "yuiop", right: true, from: 0)
+            letters(1, "asdfg", right: false, from: 0.5)
+            letters(1, "hjkl", right: true, from: 0.5)
             keys.append(shiftKey(side))
-            letters(3, "zxcv", right: false, from: 1.5)
-            letters(3, "bnm", right: true, from: 0.5)
+            letters(2, "zxcv", right: false, from: 1.5)
+            letters(2, "bnm", right: true, from: 0.5)
         case .numbers, .symbols:
             let isNumbers = state.plane == .numbers
+            symbols(0, isNumbers ? "12345" : "[]{}#", right: false)
+            symbols(0, isNumbers ? "67890" : "%^*+=", right: true)
             symbols(1, isNumbers ? "-/:;(" : "_\\|~<", right: false)
             symbols(1, isNumbers ? ")₩&@\"" : ">$£¥•", right: true)
-            symbols(2, "[]{}#", right: false)
-            symbols(2, "%^*+=", right: true)
             keys.append(symbolsKey(side))
-            symbols(3, ".,?", right: false, from: 1.5, span: 4 / 3)
-            symbols(3, "!'", right: true, from: 0.5, span: 1.5)
+            symbols(2, ".,?", right: false, from: 1.5, span: 4 / 3)
+            symbols(2, "!'", right: true, from: 0.5, span: 1.5)
         }
-        keys.append(deleteKey(frame(3, right: true, 3.5, 1.5)))
+        keys.append(deleteKey(frame(2, right: true, 3.5, 1.5)))
 
         let toLetters = state.plane != .letters
-        keys.append(planeKey(frame(4, right: false, 0, toLetters ? 2 : 1)))
-        if !toLetters { keys.append(languageKey(frame(4, right: false, 1, 1))) }
+        keys.append(planeKey(frame(3, right: false, 0, toLetters ? 2 : 1)))
+        if !toLetters { keys.append(languageKey(frame(3, right: false, 1, 1))) }
         globeButton.isHidden = isCovered || !state.needsGlobe
         // iOS가 지구본을 따로 보여 주지 않으면 쉼표 자리를 내준다.
         if state.needsGlobe {
-            globeButton.frame = frame(4, right: false, 2, 1)
+            globeButton.frame = frame(3, right: false, 2, 1)
         } else {
-            keys.append(Key(id: "comma", action: .symbol(","), frame: frame(4, right: false, 2, 1), title: ",", label: ","))
+            keys.append(Key(id: "comma", action: .symbol(","), frame: frame(3, right: false, 2, 1), title: ",", label: ","))
         }
-        keys.append(spaceKey(frame(4, right: false, 3, 2.5)))
-        keys.append(spaceKey(frame(4, right: true, -0.5, 3), id: "space2"))
-        keys.append(Key(id: "period", action: .symbol("."), frame: frame(4, right: true, 2.5, 1), title: ".", label: "."))
-        keys.append(returnKey(frame(4, right: true, 3.5, 1.5)))
+        keys.append(spaceKey(frame(3, right: false, 3, 2.5)))
+        keys.append(spaceKey(frame(3, right: true, -0.5, 3), id: "space2"))
+        keys.append(Key(id: "period", action: .symbol("."), frame: frame(3, right: true, 2.5, 1), title: ".", label: "."))
+        keys.append(returnKey(frame(3, right: true, 3.5, 1.5)))
         return keys
     }
 
