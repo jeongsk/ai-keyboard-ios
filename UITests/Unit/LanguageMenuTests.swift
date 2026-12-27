@@ -184,6 +184,15 @@ final class LanguageMenuTests: XCTestCase {
 
     // MARK: - 이모지
 
+    func testEmojiPanelShowsMorePerRowInLandscape() {
+        for width: CGFloat in [375, 402, 440] { XCTAssertEqual(EmojiPanel.columns(width: width), 8) }
+        for width: CGFloat in [568, 667, 724, 932] {
+            let columns = EmojiPanel.columns(width: width)
+            XCTAssertGreaterThan(columns, 8)
+            XCTAssertGreaterThanOrEqual((width - 12) / CGFloat(columns), 48)
+        }
+    }
+
     func testEmojiPanelInsertsDeletesAndClearsRecent() {
         let panel = EmojiPanel(groups: [("표정", "face.smiling", ["😀", "👍"]), ("깃발", "flag", ["🇰🇷"])],
                                recent: ["❤️"], returnTitle: "한글")

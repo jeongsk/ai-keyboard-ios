@@ -13,10 +13,10 @@ final class PhrasePanelTests: XCTestCase {
         return nil
     }
 
-    private func show(_ panel: PhrasePanel, size: UIContentSizeCategory = .large) throws -> UIWindow {
+    private func show(_ panel: PhrasePanel, size: UIContentSizeCategory = .large, width: CGFloat = 375) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 375, height: KeyboardView.height)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: width < KeyboardView.splitWidth ? KeyboardView.height : KeyboardView.splitHeight)
         window.traitOverrides.preferredContentSizeCategory = size
         panel.frame = window.bounds
         window.addSubview(panel)
@@ -87,6 +87,21 @@ final class PhrasePanelTests: XCTestCase {
         panel.now = { calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 0, minute: 1))! }
         panel.tableView(try XCTUnwrap(find("phrase-list", in: panel) as? UITableView), didSelectRowAt: IndexPath(row: 0, section: 0))
         XCTAssertEqual(picked, ["12월 27일 오전 12:01"])
+    }
+
+    /// 가로 화면은 낮아서 제목과 내용을 한 줄에 둔다. 커서 자리는 목록에 보이지 않는다.
+    func testRowsAreShorterInLandscape() throws {
+        let panel = PhrasePanel(content: .phrases([Phrase(text: "첫 줄"), Phrase(title: "인사", text: "안녕하세요, {커서}님")]), returnTitle: "한글")
+        let window = try show(panel, width: 724)
+        defer { window.isHidden = true }
+        // 첫 줄에는 노치 여백이 더해질 수 있어 둘째 줄을 잰다.
+        let wide = try cell(1, panel).frame.height
+        XCTAssertEqual(try cell(1, panel).accessibilityLabel, "인사, 안녕하세요, 님")
+        // 세로로 돌리면 두 줄로 돌아온다.
+        window.frame.size.width = 375
+        panel.frame = window.bounds
+        panel.layoutIfNeeded()
+        XCTAssertGreaterThan(try cell(1, panel).frame.height, wide + 10)
     }
 
     func testRowsGrowWithLargeText() throws {

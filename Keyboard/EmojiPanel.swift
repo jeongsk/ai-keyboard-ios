@@ -20,7 +20,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     private let deleteButton = UIButton(type: .system)
     private var tabs: [UIButton] = []
     private var deleteTimer: Timer?
-    private static let columns = 8
+    /// 세로는 8칸. 가로는 낮아서 두 줄만 보이므로 한 줄에 더 넣는다.
+    static func columns(width: CGFloat) -> Int { width < KeyboardView.splitWidth ? 8 : Int((width - 12) / 48) }
     private static let barHeight: CGFloat = 44
 
     /// 최근 목록은 여는 순간의 것으로 둔다. 누르는 동안 자리가 바뀌면 잘못 누르기 쉽다.
@@ -192,7 +193,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> CGSize {
-        CGSize(width: ((collectionView.bounds.width - 12) / CGFloat(Self.columns)).rounded(.down), height: 44)
+        CGSize(width: ((collectionView.bounds.width - 12) / CGFloat(Self.columns(width: collectionView.bounds.width))).rounded(.down), height: 44)
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout,

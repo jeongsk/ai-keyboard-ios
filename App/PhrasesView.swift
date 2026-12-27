@@ -192,15 +192,15 @@ private struct PhraseEditor: View {
 
     private var count: Int { PhraseStore.normalized(text).count }
     private var isTooLong: Bool { count > PhraseStore.maxLength }
-    private var isBlank: Bool { !text.contains { !$0.isWhitespace } }
+    private var isBlank: Bool { !PhraseCaret.removed(text).contains { !$0.isWhitespace } }
 
     /// 내용 칸을 쓰고 있으면 자판으로 친 것처럼 커서 자리에 넣고, 아니면 끝에 붙인다.
     /// 여러 줄 입력 칸은 `TextSelection`으로 커서를 옮기면 따르지 않아(iOS 27) 쓰지 않는다.
-    private func insert(_ date: PhraseDate) {
+    private func insert(_ mark: String) {
         if editingText, let field = UIView.focused as? UIKeyInput {
-            field.insertText(date.rawValue)
+            field.insertText(mark)
         } else {
-            text += date.rawValue
+            text += mark
         }
     }
 
@@ -215,10 +215,12 @@ private struct PhraseEditor: View {
                         .lineLimit(5...12)
                         .accessibilityIdentifier("phraseBody")
                     HStack(spacing: 20) {
-                        Button("오늘 날짜") { insert(.today) }
+                        Button("오늘 날짜") { insert(PhraseDate.today.rawValue) }
                             .accessibilityIdentifier("insertToday")
-                        Button("지금 시각") { insert(.now) }
+                        Button("지금 시각") { insert(PhraseDate.now.rawValue) }
                             .accessibilityIdentifier("insertNow")
+                        Button("커서 자리") { insert(PhraseCaret.mark) }
+                            .accessibilityIdentifier("insertCaret")
                     }
                     // 기본 모양이면 줄 어디를 눌러도 둘 다 눌린다.
                     .buttonStyle(.borderless)
@@ -226,7 +228,7 @@ private struct PhraseEditor: View {
                     VStack(alignment: .leading) {
                         Text("\(count.formatted())/\(PhraseStore.maxLength.formatted())")
                             .accessibilityIdentifier("phraseCount")
-                        Text("{오늘}은 넣는 날의 날짜(예: \(PhraseDate.today.text(at: .now))), {지금}은 넣는 때의 시각(예: \(PhraseDate.now.text(at: .now)))으로 바뀝니다.")
+                        Text("{오늘}은 넣는 날의 날짜(예: \(PhraseDate.today.text(at: .now))), {지금}은 넣는 때의 시각(예: \(PhraseDate.now.text(at: .now)))으로 바뀝니다. {커서}를 적어 두면 넣은 뒤 커서가 그 자리로 갑니다.")
                         if isTooLong {
                             Text("내용이 1,000자를 넘어 저장할 수 없습니다.")
                                 .foregroundStyle(.red)
