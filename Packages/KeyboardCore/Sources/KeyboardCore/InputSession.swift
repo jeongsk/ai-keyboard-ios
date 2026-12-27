@@ -5,6 +5,12 @@ public protocol TextClient {
     func deleteBackward()
     var contextBefore: String? { get }
     var contextAfter: String? { get }
+    /// 커서를 UTF-16 단위로 옮긴다(왼쪽은 음수).
+    func moveCaret(by offset: Int)
+}
+
+extension TextClient {
+    public func moveCaret(by offset: Int) {}
 }
 
 public enum InputLayout: Sendable { case korean, english }
@@ -170,6 +176,9 @@ public final class InputSession {
         let word: WordState?
         /// 문구를 넣은 것. 되돌릴 때 잘린 문맥을 받아 준다.
         var isPhrase = false
+        /// `inserted` 가운데 커서 뒤에 놓인 끝부분. 커서가 끝에 있으면 비어 있다.
+        var tail = ""
+        var head: String { String(inserted.dropLast(tail.count)) }
     }
     /// 조합이 끝난 글자. `raw`는 두 번 눌러 만든 쌍자음과 ㅒ·ㅖ를 누른 그대로 적은 키다.
     private struct Unit {
@@ -499,8 +508,9 @@ public final class InputSession {
     }
 
     /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다. 선택은 검증된 뒤 커서가 끝에 있을 때만 지운다.
-    public func rewrite(_ target: RewriteTarget, with result: String, selection: String?, verified: Bool = false,
-                        isPhrase: Bool = false) -> Bool {
+    /// `tail`은 `result` 뒤에 이어 넣되 커서는 그 앞에 둔다.
+    public func rewrite(_ target: RewriteTarget, with result: String, tail: String = "", selection: String?,
+                        verified: Bool = false, isPhrase: Bool = false) -> Bool {
         let actual = client.contextBefore ?? ""
         let base: String
         let deleteCount: Int
@@ -515,11 +525,13 @@ public final class InputSession {
             base = ""
             deleteCount = target.source.count
         }
-        let inserted = target.leading + result + target.trailing
+        let tail = tail.isEmpty ? "" : tail + target.trailing
+        let inserted = target.leading + result + (tail.isEmpty ? target.trailing : tail)
         let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base,
                                word: target.isSelection ? nil : savedWord(source: target.source),
-                               isPhrase: isPhrase)
+                               isPhrase: isPhrase, tail: tail)
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
+        placeCaret(before: tail, result: base + undo.head)
         rewriteUndo = undo
         lastTyped = nil
         clearWord()
@@ -535,13 +547,16 @@ public final class InputSession {
     // MARK: - 자주 쓰는 문구
 
     /// 커서 자리에 문구를 그대로 넣는다. 치던 단어는 바꾸지도 배우지도 않는다. 되돌리기는 `undoRewrite`.
-    public func insertPhrase(_ text: String) {
+    /// `tail`은 이어서 넣되 커서는 그 앞에 둔다.
+    public func insertPhrase(_ head: String, tail: String = "") {
+        let text = head + tail
         guard !text.isEmpty else { return }
         prepareForKey()
         let actual = client.contextBefore ?? ""
         let undo = RewriteUndo(source: "", inserted: text, prefix: limited(actual), word: wordState,
-                               isPhrase: true)
+                               isPhrase: true, tail: tail)
         applyRewrite(delete: 0, insert: text, result: actual + text, before: actual)
+        placeCaret(before: tail, result: actual + undo.head)
         rewriteUndo = undo
         // 다음 단어가 문구의 단어와 짝이 되지 않게 잊는다.
         lastTyped = nil
@@ -549,11 +564,41 @@ public final class InputSession {
         correction = nil
     }
 
+    /// 방금 넣은 글의 끝부분 앞으로 커서를 옮긴다.
+    private func placeCaret(before tail: String, result: String) {
+        guard !tail.isEmpty else { return }
+        client.moveCaret(by: -tail.utf16.count)
+        // 옮기기 전의 글도 늦게 올 수 있어 `recent`에 남겨 둔다.
+        expected = limited(result)
+        recent.append(expected)
+    }
+
     /// 마지막 rewrite를 되돌릴 수 있는지.
     public var canUndoRewrite: Bool {
-        guard let undo = rewriteUndo,
-              let actual = client.contextBefore, !actual.isEmpty else { return false }
-        return undoBase(undo, actual: actual) != nil
+        guard let undo = rewriteUndo else { return false }
+        let actual = client.contextBefore ?? ""
+        if !actual.isEmpty, undoBase(undo, actual: actual) != nil { return true }
+        return isBeforeTail(undo, actual: actual)
+    }
+
+    /// 커서가 문구의 커서 자리에 그대로 있는지. 앞뒤 글을 함께 본다.
+    private func isBeforeTail(_ undo: RewriteUndo, actual: String) -> Bool {
+        guard !undo.tail.isEmpty, actual.hasSuffix(undo.head),
+              limited(String(actual.dropLast(undo.head.count))) == undo.prefix else { return false }
+        // 커서 뒤는 그 문단의 끝까지만 온다.
+        let line = undo.tail.prefix { !$0.isNewline }
+        return (client.contextAfter ?? "").hasPrefix(line)
+    }
+
+    /// 되돌리기 전에 커서를 넣은 글의 끝으로 옮긴다. 옮겼으면 true. 글 칸이 따라온 뒤 `undoRewrite`를 부른다.
+    @discardableResult
+    public func moveToEndForUndo() -> Bool {
+        guard let undo = rewriteUndo, isBeforeTail(undo, actual: client.contextBefore ?? "") else { return false }
+        client.moveCaret(by: undo.tail.utf16.count)
+        rewriteUndo?.tail = ""
+        expected = limited(undo.prefix + undo.inserted)
+        recent.append(expected)
+        return true
     }
 
     /// 마지막 rewrite를 원래 글로 되돌린다. 선택은 다시 만들지 않는다.

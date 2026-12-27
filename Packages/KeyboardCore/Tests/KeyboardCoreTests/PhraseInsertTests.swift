@@ -23,6 +23,12 @@ private final class PhraseField: TextClient {
         cursor += s.count
     }
 
+    func moveCaret(by offset: Int) {
+        let utf16 = text[..<index(cursor)].utf16.count + offset
+        guard (0...text.utf16.count).contains(utf16) else { return }
+        cursor = text.distance(from: text.startIndex, to: String.Index(utf16Offset: utf16, in: text))
+    }
+
     func deleteBackward() {
         guard cursor > 0 else { return }
         text.remove(at: index(cursor - 1))
@@ -162,6 +168,68 @@ struct PhraseInsertTests {
         rig.field.cursor = 4
         #expect(!rig.session.undoRewrite(verifiedBefore: true))
         #expect(rig.field.text == "다른 곳\n문구")
+    }
+
+    // MARK: - 커서 자리
+
+    @Test func splitsAtTheFirstMark() {
+        #expect(PhraseCaret.split("가나") == ("가나", ""))
+        #expect(PhraseCaret.split("가{커서}나{커서}다") == ("가", "나다"))
+        #expect(PhraseCaret.split("{커서}") == ("", ""))
+        #expect(PhraseCaret.split("{ 커서}{cursor}") == ("{ 커서}{cursor}", ""))
+        #expect(Phrase(title: "{커서}", text: "a{커서}b").shown(at: .now).text == "ab")
+    }
+
+    /// 넣고, 그 자리에서 이어 치고, 되돌린다. 이모지는 커서 이동 단위(UTF-16)와 글자 수가 다르다.
+    @Test func putsTheCaretAtTheMarkAndUndoes() {
+        for (head, tail) in [("안녕하세요, ", "님"), ("", " 드림"), ("가\n", "\n감사합니다 👨‍👩‍👧"), ("👍", "🇰🇷 끝")] {
+            for before in ["", "앞 글 "] {
+                let rig = Rig(before)
+                rig.session.insertPhrase(head, tail: tail)
+                rig.session.textDidChange()
+                #expect(rig.field.text == before + head + tail)
+                #expect(rig.field.contextBefore == before + head)
+                #expect(rig.session.canUndoRewrite)
+                #expect(rig.session.moveToEndForUndo())
+                #expect(rig.session.undoRewrite(verifiedBefore: true))
+                #expect(rig.field.text == before)
+                #expect(rig.log.words.isEmpty && rig.log.pairs.isEmpty)
+            }
+        }
+    }
+
+    @Test func typingAtTheMarkGoesThereAndDropsUndo() {
+        let rig = Rig("앞 ")
+        rig.session.insertPhrase("안녕, ", tail: "님")
+        rig.type("gks")
+        #expect(rig.field.text.hasPrefix("앞 안녕, ") && rig.field.text.hasSuffix("님"))
+        #expect(rig.field.contextAfter == "님")
+        #expect(!rig.session.canUndoRewrite)
+        #expect(!rig.session.moveToEndForUndo())
+    }
+
+    /// 커서를 다른 곳으로 옮기면 되돌리지 않는다.
+    @Test func hidesUndoAfterLeavingTheMark() {
+        let rig = Rig("앞 ")
+        rig.session.insertPhrase("가나", tail: "다라")
+        for cursor in [0, 2, 3, 5] {
+            rig.field.cursor = cursor
+            #expect(!rig.session.canUndoRewrite, "\(cursor)")
+            #expect(!rig.session.moveToEndForUndo())
+        }
+        #expect(rig.field.text == "앞 가나다라")
+    }
+
+    @Test func replacesSelectionAndPutsTheCaretAtTheMark() {
+        let rig = Rig("앞 고른 글")
+        let target = InputSession.RewriteTarget(text: "고른 글", leading: "", trailing: "",
+                                                isSelection: true, source: "고른 글")
+        #expect(rig.session.rewrite(target, with: "가", tail: "나", selection: nil, verified: true, isPhrase: true))
+        #expect(rig.field.text == "앞 가나")
+        #expect(rig.field.contextBefore == "앞 가")
+        #expect(rig.session.moveToEndForUndo())
+        #expect(rig.session.undoRewrite(verifiedBefore: true))
+        #expect(rig.field.text == "앞 고른 글")
     }
 
     @Test func replacesSelectionWithoutOuterSpacesAndUndoes() {

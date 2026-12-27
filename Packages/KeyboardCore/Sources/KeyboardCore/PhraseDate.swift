@@ -30,4 +30,10 @@ extension Phrase {
     public func filled(at date: Date, timeZone: TimeZone = .current) -> Phrase {
         Phrase(id: id, title: title, text: PhraseDate.fill(text, at: date, timeZone: timeZone))
     }
+
+    /// 목록에 보일 문구. 커서 자리는 들어가지 않는 글이라 뺀다.
+    public func shown(at date: Date, timeZone: TimeZone = .current) -> Phrase {
+        let filled = filled(at: date, timeZone: timeZone)
+        return Phrase(id: id, title: title, text: PhraseCaret.removed(filled.text))
+    }
 }

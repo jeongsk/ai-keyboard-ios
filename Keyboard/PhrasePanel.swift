@@ -90,7 +90,9 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         let top = bounds.height - Self.barHeight
+        let wasWide = isWide
         table.frame = CGRect(x: 0, y: 4, width: bounds.width, height: max(0, top - 4))
+        if isWide != wasWide { table.reloadData() }
         messageLabel.frame = CGRect(x: 16, y: 4, width: max(0, bounds.width - 32), height: max(0, top - 4))
         backButton.frame = CGRect(x: 0, y: top, width: 52, height: Self.barHeight)
         clipsButton.frame = CGRect(x: 60, y: top, width: 90, height: Self.barHeight)
@@ -98,11 +100,14 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
 
     // MARK: - 목록
 
+    /// 가로 화면. 낮아서 제목과 내용을 한 줄에 둔다.
+    private var isWide: Bool { table.bounds.width >= KeyboardView.splitWidth }
+
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { phrases.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         // 들어갈 글 그대로 보인다.
-        let phrase = phrases[indexPath.row].filled(at: now())
+        let phrase = phrases[indexPath.row].shown(at: now())
         let cell = UITableViewCell()
         let titled = phrase.title.contains { !$0.isWhitespace }
         var content = UIListContentConfiguration.subtitleCell()
@@ -116,6 +121,14 @@ final class PhrasePanel: UIView, UITableViewDataSource, UITableViewDelegate {
         content.secondaryTextProperties.color = .barTextHighlighted
         content.secondaryTextProperties.numberOfLines = 1
         content.secondaryTextProperties.lineBreakMode = .byTruncatingTail
+        if titled, isWide {
+            let line = NSMutableAttributedString(string: phrase.title, attributes: [
+                .font: content.textProperties.font, .foregroundColor: UIColor.themeText])
+            line.append(NSAttributedString(string: "   " + phrase.firstLine, attributes: [
+                .font: content.secondaryTextProperties.font, .foregroundColor: UIColor.barTextHighlighted]))
+            content.attributedText = line
+            content.secondaryText = nil
+        }
         cell.contentConfiguration = content
         cell.backgroundColor = .clear
         let selected = UIView()

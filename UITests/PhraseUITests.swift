@@ -177,6 +177,40 @@ final class PhraseUITests: XCTestCase {
         XCTAssertEqual(value, "")
     }
 
+    /// 넣은 뒤 커서가 정한 자리에 있어 바로 이어 쓴다. 되돌리면 앞뒤가 모두 사라진다.
+    func testCaretGoesToTheMark() {
+        launch(["-reset"])
+        app.openPhrases()
+        element("addPhrase").tap()
+        XCTAssertTrue(element("phraseBody").waitForExistence(timeout: 5))
+        element("insertCaret").tap()
+        XCTAssertFalse(app.buttons["savePhrase"].isEnabled, "커서 자리만 있으면 저장하지 않는다")
+        app.buttons["취소"].firstMatch.tap()
+        XCTAssertTrue(element("phraseBody").waitForNonExistence(timeout: 5))
+        app.addPhrase("", "안녕하세요, {커서}님 👨‍👩‍👧\n감사합니다")
+        app.addPhrase("", "{커서} 드림")
+        launch([])
+        focus("sample")
+        pick(0)
+        XCTAssertEqual(value, "안녕하세요, 님 👨‍👩‍👧\n감사합니다")
+        screenshot("caret")
+        tapUndo()
+        XCTAssertEqual(value, "")
+        pick(0)
+        for key in ["r", "k"] { app.keys[key].tap() }
+        XCTAssertEqual(value, "안녕하세요, 가님 👨‍👩‍👧\n감사합니다")
+
+        launch([])
+        focus("sample")
+        pick(1)
+        XCTAssertEqual(value, " 드림")
+        tapUndo()
+        XCTAssertEqual(value, "")
+        pick(1)
+        for key in ["r", "k"] { app.keys[key].tap() }
+        XCTAssertEqual(value, "가 드림")
+    }
+
     func testMultilineInsertAndUndo() {
         seed([("", "첫째 줄\n둘째 줄"), ("", "끝 줄바꿈\n")])
         for (index, text) in ["첫째 줄\n둘째 줄", "끝 줄바꿈\n"].enumerated() {

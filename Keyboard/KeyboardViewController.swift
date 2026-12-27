@@ -227,9 +227,9 @@ final class KeyboardViewController: UIInputViewController {
     /// Safari는 '전체 선택'을 알려 주지 않아(selectedText nil, 문맥은 옛 값) 첫 deleteBackward가 글 전체를 지운다.
     /// 커서를 한 글자 뒤로 뺐다 되돌려 선택을 풀고, 잠시 뒤 갱신된 문맥을 읽는다.
     /// -1과 +1을 붙여 부르면 Safari가 합쳐 선택이 풀리지 않으므로 사이에도 150ms를 둔다.
-    /// -1 뒤 150ms 시점의 문맥을 돌려준다.
+    /// -1 뒤 150ms 시점의 문맥을 돌려준다. `moveFirst`는 그 전에 커서를 옮기고, 옮겼으면 true를 준다.
     @discardableResult
-    private func settleCaret() async -> (before: String?, after: String?) {
+    private func settleCaret(moveFirst: () -> Bool = { false }) async -> (before: String?, after: String?) {
         settling = true
         // 커서가 옮겨진 사이 친 글자가 엉뚱한 곳에 들어가지 않게 입력을 막는다.
         keyboard.isUserInteractionEnabled = false
@@ -238,6 +238,7 @@ final class KeyboardViewController: UIInputViewController {
             settling = false
             configure()
         }
+        if moveFirst() { try? await Task.sleep(for: .milliseconds(150)) }
         textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
         try? await Task.sleep(for: .milliseconds(150))
         let stepped = (before: textDocumentProxy.documentContextBeforeInput,
@@ -640,7 +641,8 @@ final class KeyboardViewController: UIInputViewController {
         }
         panel.onPick = { [unowned self] text in
             keyboard.cover = nil
-            insertPhrase(text)
+            let (head, tail) = PhraseCaret.split(text)
+            insertPhrase(head, tail: tail)
         }
         panel.onClose = { [unowned self] in keyboard.cover = nil }
         if SharedSettings.clips { panel.onShowClips = { [unowned self] in openClips() } }
@@ -780,13 +782,14 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func insertPhrase(_ text: String) {
+    /// `tail`은 이어서 넣되 커서는 그 앞에 둔다.
+    private func insertPhrase(_ text: String, tail: String = "") {
         guard !settling else { return }
         slideFailed = false
         phraseFailed = false
         showsUndo = false
         guard let selection = textDocumentProxy.selectedText, !selection.isEmpty else {
-            session.insertPhrase(text)
+            session.insertPhrase(text, tail: tail)
             finishPhrase()
             return
         }
@@ -800,7 +803,7 @@ final class KeyboardViewController: UIInputViewController {
             guard document == self.documentID else { return }
             let settled = self.textDocumentProxy.documentContextBeforeInput
             if !target.isVerified(steppedBefore: stepped.before, steppedAfter: stepped.after, settledBefore: settled)
-                || !self.session.rewrite(target, with: text, selection: self.textDocumentProxy.selectedText,
+                || !self.session.rewrite(target, with: text, tail: tail, selection: self.textDocumentProxy.selectedText,
                                          verified: true, isPhrase: true) {
                 self.phraseFailed = true
                 self.session.textDidChange()
@@ -937,7 +940,8 @@ final class KeyboardViewController: UIInputViewController {
                     guard let self else { return }
                     // 문구는 커서를 옮기면 마지막 문단만 주는 칸이 있어 옮기기 전의 확인을 함께 넘긴다.
                     let verified = self.session.canUndoRewrite
-                    await self.settleCaret()
+                    // 문구의 커서 자리에 있으면 문구 끝으로 옮긴 뒤 지운다.
+                    await self.settleCaret { self.session.moveToEndForUndo() }
                     if !(self.textDocumentProxy.selectedText ?? "").isEmpty
                         || !self.session.undoRewrite(verifiedBefore: verified) {
                         self.session.textDidChange()
@@ -1339,4 +1343,5 @@ private struct ProxyClient: TextClient {
     func deleteBackward() { controller.textDocumentProxy.deleteBackward() }
     var contextBefore: String? { controller.textDocumentProxy.documentContextBeforeInput }
     var contextAfter: String? { controller.textDocumentProxy.documentContextAfterInput }
+    func moveCaret(by offset: Int) { controller.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset) }
 }
