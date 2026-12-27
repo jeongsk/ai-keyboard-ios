@@ -107,6 +107,37 @@ final class LandscapePanelUITests: XCTestCase {
         shot("clips")
     }
 
+    /// 웹 입력 칸에서도 문구의 커서 자리로 간다. 커서 뒤의 이모지는 UTF-16 길이와 글자 수가 다르다.
+    func testPhraseCaretInSafari() {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        app.openPhrases()
+        let tail = "b 👨‍👩‍👧🇰🇷 end"
+        app.addPhrase("", "a{커서}\(tail)")
+        app.addPhrase("", "a{커서}\n\(tail)")
+        openField()
+        for (index, rest) in [tail, "\n\(tail)"].enumerated() {
+            open("menu-phrases", "phrase-back")
+            element("phrase-\(index)").tap()
+            sleep(1)
+            XCTAssertEqual(field.value as? String, "a\(rest)")
+            shot("caret-\(index)")
+            XCTAssertTrue(element("candidate-0").label.contains("되돌리기"), element("candidate-0").label)
+            element("candidate-0").tap()
+            sleep(2)
+            XCTAssertEqual(field.value as? String ?? "", "")
+            open("menu-phrases", "phrase-back")
+            element("phrase-\(index)").tap()
+            sleep(1)
+            safari.keys["period"].tap()
+            XCTAssertEqual(field.value as? String, "a.\(rest)")
+            // 다음 문구를 위해 비운다: 커서 앞 두 글자를 지우면 뒤만 남으므로 새로 연다.
+            XCUIDevice.shared.orientation = .portrait
+            safari.terminate()
+            if index == 0 { openField() }
+        }
+    }
+
     func testAIPanels() {
         let long = String(repeating: "내일 오후에 시간이 되시면 잠깐 뵙고 말씀드리고 싶습니다. ", count: 6)
         app.launchArguments = ["-reset", "-aiStub", long]

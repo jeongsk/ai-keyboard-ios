@@ -5,7 +5,7 @@ public protocol TextClient {
     func deleteBackward()
     var contextBefore: String? { get }
     var contextAfter: String? { get }
-    /// 커서를 UTF-16 단위로 옮긴다(왼쪽은 음수).
+    /// 커서를 옮긴다(왼쪽은 음수). 단위는 글 칸마다 달라, 앱의 입력 칸은 UTF-16이고 Safari는 글자다.
     func moveCaret(by offset: Int)
 }
 
@@ -178,6 +178,10 @@ public final class InputSession {
         var isPhrase = false
         /// `inserted` 가운데 커서 뒤에 놓인 끝부분. 커서가 끝에 있으면 비어 있다.
         var tail = ""
+        /// 아직 커서를 옮기지 않은 끝부분. `moveToPhraseCaret`이 옮긴다.
+        var pendingTail = ""
+        /// 커서를 `tail` 앞으로 옮긴 만큼. 되돌릴 때 같은 만큼 돌아간다.
+        var steps = 0
         var head: String { String(inserted.dropLast(tail.count)) }
     }
     /// 조합이 끝난 글자. `raw`는 두 번 눌러 만든 쌍자음과 ㅒ·ㅖ를 누른 그대로 적은 키다.
@@ -508,7 +512,7 @@ public final class InputSession {
     }
 
     /// 요청 때와 글이 같을 때만 AI 결과로 바꾼다. 선택은 검증된 뒤 커서가 끝에 있을 때만 지운다.
-    /// `tail`은 `result` 뒤에 이어 넣되 커서는 그 앞에 둔다.
+    /// `tail`은 `result` 뒤에 이어 넣는다. 글 칸이 따라온 뒤 `moveToPhraseCaret`을 부르면 커서가 그 앞으로 간다.
     public func rewrite(_ target: RewriteTarget, with result: String, tail: String = "", selection: String?,
                         verified: Bool = false, isPhrase: Bool = false) -> Bool {
         let actual = client.contextBefore ?? ""
@@ -529,9 +533,8 @@ public final class InputSession {
         let inserted = target.leading + result + (tail.isEmpty ? target.trailing : tail)
         let undo = RewriteUndo(source: target.source, inserted: inserted, prefix: base,
                                word: target.isSelection ? nil : savedWord(source: target.source),
-                               isPhrase: isPhrase, tail: tail)
+                               isPhrase: isPhrase, pendingTail: tail)
         applyRewrite(delete: deleteCount, insert: inserted, result: base + inserted, before: actual)
-        placeCaret(before: tail, result: base + undo.head)
         rewriteUndo = undo
         lastTyped = nil
         clearWord()
@@ -547,16 +550,15 @@ public final class InputSession {
     // MARK: - 자주 쓰는 문구
 
     /// 커서 자리에 문구를 그대로 넣는다. 치던 단어는 바꾸지도 배우지도 않는다. 되돌리기는 `undoRewrite`.
-    /// `tail`은 이어서 넣되 커서는 그 앞에 둔다.
+    /// `tail`은 이어서 넣는다. 글 칸이 따라온 뒤 `moveToPhraseCaret`을 부르면 커서가 그 앞으로 간다.
     public func insertPhrase(_ head: String, tail: String = "") {
         let text = head + tail
         guard !text.isEmpty else { return }
         prepareForKey()
         let actual = client.contextBefore ?? ""
         let undo = RewriteUndo(source: "", inserted: text, prefix: limited(actual), word: wordState,
-                               isPhrase: true, tail: tail)
+                               isPhrase: true, pendingTail: tail)
         applyRewrite(delete: 0, insert: text, result: actual + text, before: actual)
-        placeCaret(before: tail, result: actual + undo.head)
         rewriteUndo = undo
         // 다음 단어가 문구의 단어와 짝이 되지 않게 잊는다.
         lastTyped = nil
@@ -564,13 +566,43 @@ public final class InputSession {
         correction = nil
     }
 
-    /// 방금 넣은 글의 끝부분 앞으로 커서를 옮긴다.
-    private func placeCaret(before tail: String, result: String) {
-        guard !tail.isEmpty else { return }
-        client.moveCaret(by: -tail.utf16.count)
+    /// 넣은 문구의 커서 자리로 옮긴다. 글 칸이 따라온 뒤 부르고, 옮긴 뒤에는 `fixPhraseCaret`을 부른다.
+    /// 커서가 넣은 글의 끝에 없으면 옮기지 않는다.
+    @discardableResult
+    public func moveToPhraseCaret() -> Bool {
+        guard var undo = rewriteUndo, !undo.pendingTail.isEmpty,
+              undoBase(undo, actual: client.contextBefore ?? "") != nil else { return false }
+        undo.tail = undo.pendingTail
+        undo.pendingTail = ""
+        undo.steps = undo.tail.utf16.count
+        rewriteUndo = undo
+        client.moveCaret(by: -undo.steps)
         // 옮기기 전의 글도 늦게 올 수 있어 `recent`에 남겨 둔다.
-        expected = limited(result)
+        expected = limited(undo.prefix + undo.head)
         recent.append(expected)
+        lastKeyTime = now()
+        return true
+    }
+
+    /// 글자 단위로 옮기는 글 칸이면 이모지 때문에 지나친 만큼 바로잡는다. 글 칸이 따라온 뒤 부르고, 옮겼으면 true.
+    @discardableResult
+    public func fixPhraseCaret() -> Bool {
+        guard let undo = rewriteUndo, undo.steps != undo.tail.count else { return false }
+        let actual = client.contextBefore ?? ""
+        guard !isBeforeTail(undo, actual: actual) else { return false }
+        let extra = undo.steps - undo.tail.count
+        let reached = String((undo.prefix + undo.head).dropLast(extra))
+        if !actual.isEmpty, undoBase(undo, actual: actual) != nil {
+            // 글의 처음을 넘는 이동은 통째로 무시된다.
+            client.moveCaret(by: -undo.tail.count)
+        } else if actual == reached || (!actual.isEmpty && !reached.isEmpty && (actual.hasSuffix(reached) || reached.hasSuffix(actual))) {
+            client.moveCaret(by: extra)
+        } else {
+            return false
+        }
+        rewriteUndo?.steps = undo.tail.count
+        lastKeyTime = now()
+        return true
     }
 
     /// 마지막 rewrite를 되돌릴 수 있는지.
@@ -585,17 +617,22 @@ public final class InputSession {
     private func isBeforeTail(_ undo: RewriteUndo, actual: String) -> Bool {
         guard !undo.tail.isEmpty, actual.hasSuffix(undo.head),
               limited(String(actual.dropLast(undo.head.count))) == undo.prefix else { return false }
-        // 커서 뒤는 그 문단의 끝까지만 온다.
+        // 커서 뒤는 그 문단의 끝까지만 오고, 긴 줄은 잘려 온다(Safari는 100자).
         let line = undo.tail.prefix { !$0.isNewline }
-        return (client.contextAfter ?? "").hasPrefix(line)
+        let after = (client.contextAfter ?? "").prefix { !$0.isNewline }
+        if after.count >= 50, line.hasPrefix(after) { return true }
+        // 문구에 줄바꿈이 더 있으면 이 줄은 문구의 글로 끝나야 한다.
+        return line.count < undo.tail.count ? after == line : after.hasPrefix(line)
     }
 
     /// 되돌리기 전에 커서를 넣은 글의 끝으로 옮긴다. 옮겼으면 true. 글 칸이 따라온 뒤 `undoRewrite`를 부른다.
     @discardableResult
     public func moveToEndForUndo() -> Bool {
         guard let undo = rewriteUndo, isBeforeTail(undo, actual: client.contextBefore ?? "") else { return false }
-        client.moveCaret(by: undo.tail.utf16.count)
+        client.moveCaret(by: undo.steps)
         rewriteUndo?.tail = ""
+        rewriteUndo?.steps = 0
+        lastKeyTime = now()
         expected = limited(undo.prefix + undo.inserted)
         recent.append(expected)
         return true

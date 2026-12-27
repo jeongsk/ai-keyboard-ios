@@ -16,8 +16,7 @@ final class PhrasePanelTests: XCTestCase {
     private func show(_ panel: PhrasePanel, size: UIContentSizeCategory = .large, width: CGFloat = 375) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        // 화면 맨 위에 두면 노치 여백이 첫 줄에 더해진다.
-        window.frame = CGRect(x: 0, y: 300, width: width, height: width < KeyboardView.splitWidth ? KeyboardView.height : KeyboardView.splitHeight)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: width < KeyboardView.splitWidth ? KeyboardView.height : KeyboardView.splitHeight)
         window.traitOverrides.preferredContentSizeCategory = size
         panel.frame = window.bounds
         window.addSubview(panel)
@@ -92,16 +91,17 @@ final class PhrasePanelTests: XCTestCase {
 
     /// 가로 화면은 낮아서 제목과 내용을 한 줄에 둔다. 커서 자리는 목록에 보이지 않는다.
     func testRowsAreShorterInLandscape() throws {
-        let panel = PhrasePanel(content: .phrases([Phrase(title: "인사", text: "안녕하세요, {커서}님")]), returnTitle: "한글")
+        let panel = PhrasePanel(content: .phrases([Phrase(text: "첫 줄"), Phrase(title: "인사", text: "안녕하세요, {커서}님")]), returnTitle: "한글")
         let window = try show(panel, width: 724)
         defer { window.isHidden = true }
-        XCTAssertLessThan(try cell(0, panel).frame.height, 46)
-        XCTAssertEqual(try cell(0, panel).accessibilityLabel, "인사, 안녕하세요, 님")
+        // 첫 줄에는 노치 여백이 더해질 수 있어 둘째 줄을 잰다.
+        let wide = try cell(1, panel).frame.height
+        XCTAssertEqual(try cell(1, panel).accessibilityLabel, "인사, 안녕하세요, 님")
         // 세로로 돌리면 두 줄로 돌아온다.
         window.frame.size.width = 375
         panel.frame = window.bounds
         panel.layoutIfNeeded()
-        XCTAssertGreaterThan(try cell(0, panel).frame.height, 46)
+        XCTAssertGreaterThan(try cell(1, panel).frame.height, wide + 10)
     }
 
     func testRowsGrowWithLargeText() throws {

@@ -791,6 +791,10 @@ final class KeyboardViewController: UIInputViewController {
         guard let selection = textDocumentProxy.selectedText, !selection.isEmpty else {
             session.insertPhrase(text, tail: tail)
             finishPhrase()
+            if !tail.isEmpty {
+                let document = documentID
+                Task { [weak self] in await self?.placePhraseCaret(document) }
+            }
             return
         }
         // 선택한 글은 긴 글에서 잘려 올 수 있어 AI '바꾸기'처럼 확인한 뒤에만 바꾼다. 앞뒤 공백은 붙이지 않는다.
@@ -807,9 +811,27 @@ final class KeyboardViewController: UIInputViewController {
                                          verified: true, isPhrase: true) {
                 self.phraseFailed = true
                 self.session.textDidChange()
+            } else if !tail.isEmpty {
+                await self.placePhraseCaret(document)
             }
             self.finishPhrase()
         }
+    }
+
+    /// 문구를 넣은 뒤 커서 자리로 옮긴다. 글 칸이 따라온 뒤의 문맥으로 자리를 확인하고, 어긋났으면 바로잡는다.
+    private func placePhraseCaret(_ document: UUID?) async {
+        settling = true
+        keyboard.isUserInteractionEnabled = false
+        defer {
+            keyboard.isUserInteractionEnabled = true
+            settling = false
+            configure()
+        }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard document == documentID, session.moveToPhraseCaret() else { return }
+        // 이어 친 글자가 끝에 들어가지 않게 커서가 옮겨질 때까지 기다린다.
+        try? await Task.sleep(for: .milliseconds(150))
+        if session.fixPhraseCaret() { try? await Task.sleep(for: .milliseconds(150)) }
     }
 
     private func finishPhrase() {
