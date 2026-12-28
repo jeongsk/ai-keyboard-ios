@@ -16,6 +16,8 @@ final class CaretMoverTests: XCTestCase {
         /// Safari처럼 문맥을 앞뒤로 이 글자 수까지만 알려 준다.
         var limit = Int.max
         var document: UUID? = UUID()
+        /// 옮긴 뒤 새 문맥을 알려 주기까지 걸리는 시간.
+        var delay = 20
         /// 커서가 섰던 자리와 받은 이동.
         private(set) var visited: [Int] = []
         private(set) var offsets: [Int] = []
@@ -57,7 +59,7 @@ final class CaretMoverTests: XCTestCase {
             caret = target
             visited.append(target)
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(20))
+                try? await Task.sleep(for: .milliseconds(self.delay))
                 self.shown = self.caret
                 self.changed()
             }
@@ -181,6 +183,46 @@ final class CaretMoverTests: XCTestCase {
             for dx in [1, 1, 1, -1] { carets.append(await move(mover, host, dx: dx)) }
             XCTAssertEqual(carets, [2, 4, 6, 4], "글자 단위 \(byCharacter)")
         }
+    }
+
+    /// 남은 글자보다 긴 이동은 무시된다. 같은 이모지가 이어져 도착한 것처럼 보여도 속지 않는다.
+    func testIgnoredMoveBetweenRepeatedFlags() async {
+        for byCharacter in [false, true] {
+            let host = Host("🇰🇷🇰🇷🇰🇷", caret: 4, byCharacter: byCharacter)
+            let mover = mover(host)
+            var carets: [Int] = []
+            for dx in [1, 1, -1, -1, -1] { carets.append(await move(mover, host, dx: dx)) }
+            XCTAssertEqual(carets, [8, 12, 8, 4, 0], "글자 단위 \(byCharacter)")
+        }
+    }
+
+    /// 앱이 늦게 알려 오면 키보드가 짐작한 문맥으로 단위를 정하지 않는다.
+    func testSlowFieldIsNotMistakenForUTF16() async {
+        let host = Host("ab👨‍👩‍👧cd👨‍👩‍👧efghijklmnopqrstuvwxyz", caret: 2, byCharacter: true)
+        host.delay = 250
+        let mover = mover(host)
+        var carets: [Int] = []
+        for dx in [1, 2, 1] {
+            mover.move(dx: dx, dy: 0)
+            try? await Task.sleep(for: .milliseconds(1200))
+            carets.append(host.caret)
+        }
+        XCTAssertEqual(carets, [10, 12, 20])
+    }
+
+    /// 단위를 알면 문맥이 이상하게 와도 되돌리지 않는다.
+    func testKnownUnitIsNotCorrected() async {
+        let host = Host("abc\nd👨‍👩‍👧e👍f\nghi", caret: 5)
+        let mover = mover(host)
+        _ = await move(mover, host, dx: 1)
+        let seen = host.offsets.count
+        mover.context = {
+            let now = host.context
+            return host.offsets.count > seen ? (now.before + " ", now.after) : now
+        }
+        mover.move(dx: 0, dy: 1)
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(Array(host.offsets.dropFirst(seen).prefix(2)), [4, 1])
     }
 
     func testMovesUpAndDownAcrossEmojiInBothUnits() async {

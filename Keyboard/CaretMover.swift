@@ -269,20 +269,29 @@ final class CaretMover {
         // 앞서 옮긴 것의 늦은 알림을 이번 것으로 잘못 보지 않는다.
         if unsettled { try? await Task.sleep(for: .milliseconds(100)) }
         guard !Task.isCancelled else { return }
-        if byCharacter == true { return await send(jump.chars) }
+        if let byCharacter {
+            await send(byCharacter ? jump.chars : jump.offset)
+            return
+        }
         let original = context()
         let field = document()
         func learn(byCharacter: Bool) {
             guard remember, let field, field == document() else { return }
             unit = (field, byCharacter)
         }
-        await send(jump.offset)
+        let told = await send(jump.offset)
         guard !Task.isCancelled else { return }
-        if jump.arrived(context()) { return learn(byCharacter: false) }
-        // 그대로면 글을 벗어나 무시된 것이고, 아니면 글자 단위로 더 간 것이다.
-        await send(context() == original ? jump.chars : jump.chars - jump.offset)
+        // 그대로면 글을 벗어나 무시된 것이다. 같은 이모지가 이어지면 도착한 것처럼 보이므로 먼저 본다.
+        let ignored = context() == original
+        if !ignored {
+            // 알림이 없으면 문맥이 아직 짐작한 값이라 단위를 정하지 않는다.
+            guard told else { return }
+            if jump.arrived(context()) { return learn(byCharacter: false) }
+        }
+        // 무시되지 않았으면 글자 단위로 더 간 것이다.
+        let fixed = await send(ignored ? jump.chars : jump.chars - jump.offset)
         guard !Task.isCancelled else { return }
-        if jump.arrived(context()) { learn(byCharacter: true) }
+        if fixed, jump.arrived(context()) { learn(byCharacter: true) }
     }
 
     /// 옆 문단으로 넘는다. 단위가 갈리는 글이 있으면 문단 끝까지 먼저 가서, 줄바꿈 하나만 남기고 넘는다.
@@ -316,10 +325,15 @@ final class CaretMover {
         unsettled = false
     }
 
-    private func send(_ offset: Int) async {
-        let seen = changes
+    /// 옮기고 기다린다. 앱이 알려 왔으면 true.
+    @discardableResult
+    private func send(_ offset: Int) async -> Bool {
+        let seen = changes, original = context()
         adjust(offset)
         await wait(since: seen)
+        // 문맥이 바뀌었는데 알림이 없으면 짐작한 값이다. 늦는 앱을 조금 더 기다린다.
+        for _ in 0..<2 where changes == seen && context() != original && !Task.isCancelled { await wait(since: seen) }
+        return changes != seen
     }
 
     /// 새 문단에서 칸을 맞춘다. 글의 처음이나 끝이라 넘지 못했으면 true.
