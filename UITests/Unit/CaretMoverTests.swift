@@ -11,10 +11,19 @@ final class CaretMoverTests: XCTestCase {
         var caret: Int
         var shown: Int
         var changed: () -> Void = {}
+        /// Safari처럼 `adjustTextPosition`을 글자 단위로 센다.
+        var byCharacter: Bool
+        /// Safari처럼 문맥을 앞뒤로 이 글자 수까지만 알려 준다.
+        var limit = Int.max
+        var document: UUID? = UUID()
+        /// 커서가 섰던 자리와 받은 이동.
+        private(set) var visited: [Int] = []
+        private(set) var offsets: [Int] = []
 
-        init(_ text: String, caret: Int) {
+        init(_ text: String, caret: Int, byCharacter: Bool = false) {
             self.text = text as NSString
             self.caret = caret
+            self.byCharacter = byCharacter
             shown = caret
         }
 
@@ -27,12 +36,26 @@ final class CaretMoverTests: XCTestCase {
                 start = previous.location == NSNotFound ? 0 : previous.location + 1
             }
             let tail = text.substring(from: shown)
-            return (head.substring(from: start), String(tail.prefix { $0 != "\n" }))
+            return (String(head.substring(from: start).suffix(limit)), String(tail.prefix { $0 != "\n" }.prefix(limit)))
+        }
+
+        private func target(_ offset: Int) -> Int? {
+            guard byCharacter else { return (0...text.length).contains(caret + offset) ? caret + offset : nil }
+            let all = text as String
+            let count = text.substring(to: caret).count + offset
+            return (0...all.count).contains(count) ? all.prefix(count).utf16.count : nil
         }
 
         func adjust(_ offset: Int) {
-            guard (0...text.length).contains(caret + offset) else { return }
-            caret += offset
+            offsets.append(offset)
+            guard let target = target(offset) else { return }
+            // 키보드는 아는 글 안의 이동이면 UTF-16으로 짐작한 문맥을 바로 보여 준다.
+            let known = context
+            if (-known.before.utf16.count...known.after.utf16.count).contains(offset) {
+                shown = min(max(shown + offset, 0), text.length)
+            }
+            caret = target
+            visited.append(target)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(20))
                 self.shown = self.caret
@@ -45,6 +68,7 @@ final class CaretMoverTests: XCTestCase {
         let mover = CaretMover()
         mover.context = { host.context }
         mover.adjust = { host.adjust($0) }
+        mover.document = { host.document }
         host.changed = { [weak mover] in mover?.contextChanged() }
         return mover
     }
@@ -92,6 +116,158 @@ final class CaretMoverTests: XCTestCase {
         mover.cancel()
         try? await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(host.caret, 4)
+    }
+
+    // MARK: 이모지
+
+    private static let emoji = "ab👨‍👩‍👧c👍d🇰🇷ef"
+
+    /// 옮기고 다 끝날 때까지 기다린 뒤의 커서 자리.
+    private func move(_ mover: CaretMover, _ host: Host, dx: Int = 0, dy: Int = 0) async -> Int {
+        mover.move(dx: dx, dy: dy)
+        await withCheckedContinuation { done in mover.finish { done.resume() } }
+        try? await Task.sleep(for: .milliseconds(60))
+        return host.caret
+    }
+
+    private func assertWhole(_ host: Host, _ message: String = "", line: UInt = #line) {
+        let text = host.text
+        for caret in host.visited where !host.byCharacter && caret < text.length {
+            XCTAssertEqual(text.rangeOfComposedCharacterSequence(at: caret).location, caret, "이모지 가운데 \(message)", line: line)
+        }
+    }
+
+    func testStepsSidewaysAcrossEmojiInBothUnits() async {
+        for byCharacter in [false, true] {
+            let host = Host(Self.emoji, caret: 0, byCharacter: byCharacter)
+            let mover = mover(host)
+            var carets: [Int] = []
+            for dx in Array(repeating: 1, count: 10) + Array(repeating: -1, count: 10) {
+                carets.append(await move(mover, host, dx: dx))
+            }
+            XCTAssertEqual(carets, [1, 2, 10, 11, 13, 14, 18, 19, 20, 20, 19, 18, 14, 13, 11, 10, 2, 1, 0, 0], "글자 단위 \(byCharacter)")
+            assertWhole(host)
+        }
+    }
+
+    func testManyStepsAtOnceAcrossEmojiInBothUnits() async {
+        for byCharacter in [false, true] {
+            let host = Host(Self.emoji, caret: 0, byCharacter: byCharacter)
+            let mover = mover(host)
+            let right = await move(mover, host, dx: 6)
+            let left = await move(mover, host, dx: -4)
+            XCTAssertEqual([right, left], [14, 2], "글자 단위 \(byCharacter)")
+            assertWhole(host)
+        }
+    }
+
+    /// 남은 글자 수보다 UTF-16 거리가 길면 글자 단위 칸은 이동을 무시한다.
+    func testLastEmojiBeforeTheEnd() async {
+        for byCharacter in [false, true] {
+            let host = Host("abc👨‍👩‍👧", caret: 3, byCharacter: byCharacter)
+            let mover = mover(host)
+            let right = await move(mover, host, dx: 1)
+            let left = await move(mover, host, dx: -1)
+            XCTAssertEqual([right, left], [11, 3], "글자 단위 \(byCharacter)")
+        }
+    }
+
+    /// 같은 이모지가 이어지면 지나친 자리의 문맥도 가려던 자리와 비슷하다.
+    func testRepeatedEmoji() async {
+        for byCharacter in [false, true] {
+            let host = Host("👍👍👍👍👍👍", caret: 0, byCharacter: byCharacter)
+            let mover = mover(host)
+            var carets: [Int] = []
+            for dx in [1, 1, 1, -1] { carets.append(await move(mover, host, dx: dx)) }
+            XCTAssertEqual(carets, [2, 4, 6, 4], "글자 단위 \(byCharacter)")
+        }
+    }
+
+    func testMovesUpAndDownAcrossEmojiInBothUnits() async {
+        let texts: [(String, Int)] = [
+            ("ab👨‍👩‍👧cdef\nghijklm\nnopqrst", 13),
+            ("abcdefg\nhi👨‍👩‍👧jklm\nnopqrst", 18),
+            ("abc👍def\n🇰🇷ghij\nk👨‍👩‍👧lmnop", 6),
+            ("👨‍👩‍👧👍\n\nab🇰🇷\n👍", 8),
+        ]
+        for (text, caret) in texts {
+            var results: [[Int]] = []
+            for byCharacter in [false, true] {
+                let host = Host(text, caret: caret, byCharacter: byCharacter)
+                let mover = mover(host)
+                var carets: [Int] = []
+                for dy in [1, 1, 1, 1, -1, -1, -1, -1] { carets.append(await move(mover, host, dy: dy)) }
+                assertWhole(host, text)
+                results.append(carets)
+            }
+            XCTAssertEqual(results[1], results[0], text)
+        }
+    }
+
+    /// 문단을 넘으면 옆 문단에 서고, 글의 처음과 끝에서는 원래 자리에 있는다.
+    func testEmojiParagraphHopsAndTextEnds() async {
+        for byCharacter in [false, true] {
+            let host = Host("👨‍👩‍👧abcd\n👨‍👩‍👧abcd", caret: 10, byCharacter: byCharacter)
+            let mover = mover(host)
+            let top = await move(mover, host, dy: -1)
+            let down = await move(mover, host, dy: 1)
+            let bottom = await move(mover, host, dy: 1)
+            let up = await move(mover, host, dy: -1)
+            XCTAssertEqual([top, down, bottom, up], [10, 23, 23, 10], "글자 단위 \(byCharacter)")
+            assertWhole(host)
+        }
+    }
+
+    func testQueuedLineAndSideStepsWithEmoji() async {
+        for byCharacter in [false, true] {
+            let host = Host("👍가나\n👍라마\n👍사아\n👍차카", caret: 2, byCharacter: byCharacter)
+            let mover = mover(host)
+            mover.move(dx: 0, dy: 3)
+            mover.move(dx: 2, dy: 0)
+            let caret = await move(mover, host)
+            XCTAssertEqual(caret, 19, "글자 단위 \(byCharacter)")
+        }
+    }
+
+    /// 긴 문단은 문맥이 잘려 온다.
+    func testTruncatedContext() async {
+        let text = String(repeating: "abcdefghij", count: 15) + "👨‍👩‍👧" + String(repeating: "klmnopqrst", count: 15)
+        for byCharacter in [false, true] {
+            let host = Host(text, caret: 150, byCharacter: byCharacter)
+            host.limit = 100
+            let mover = mover(host)
+            let right = await move(mover, host, dx: 1)
+            let left = await move(mover, host, dx: -1)
+            XCTAssertEqual([right, left], [158, 150], "글자 단위 \(byCharacter)")
+        }
+    }
+
+    /// 알아낸 단위는 같은 글 칸에서만 쓴다.
+    func testForgetsTheUnitWhenTheFieldChanges() async {
+        let host = Host("👍👨‍👩‍👧🇰🇷abcdefgh", caret: 0, byCharacter: true)
+        let mover = mover(host)
+        _ = await move(mover, host, dx: 1)
+        var seen = host.offsets.count
+        _ = await move(mover, host, dx: 1)
+        XCTAssertEqual(Array(host.offsets.dropFirst(seen)), [1], "아는 단위로 한 번에 옮긴다")
+
+        host.byCharacter = false
+        host.document = UUID()
+        seen = host.offsets.count
+        let caret = await move(mover, host, dx: 1)
+        XCTAssertEqual(caret, 14)
+        XCTAssertEqual(Array(host.offsets.dropFirst(seen)), [4])
+    }
+
+    func testDoesNotRememberTheUnitWithoutADocument() async {
+        let host = Host("👍👨‍👩‍👧abcdefghij", caret: 0, byCharacter: true)
+        host.document = nil
+        let mover = mover(host)
+        _ = await move(mover, host, dx: 1)
+        let seen = host.offsets.count
+        let caret = await move(mover, host, dx: 1)
+        XCTAssertEqual(caret, 10)
+        XCTAssertEqual(Array(host.offsets.dropFirst(seen)), [8, -7], "다시 잰다")
     }
 
     func testDoesNotStopInsideEmoji() async {

@@ -107,6 +107,7 @@ final class KeyboardViewController: UIInputViewController {
             (textDocumentProxy.documentContextBeforeInput ?? "", textDocumentProxy.documentContextAfterInput ?? "")
         }
         caret.adjust = { [unowned self] in textDocumentProxy.adjustTextPosition(byCharacterOffset: $0) }
+        caret.document = { [unowned self] in documentID }
         keyboard.onBar = { [unowned self] in tapBar($0) }
         keyboard.onSlide = { [unowned self] in handleSlide($0) }
         keyboard.onAI = { [unowned self] in handleAI($0) }
