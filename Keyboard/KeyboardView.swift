@@ -16,6 +16,23 @@ struct KeyboardState: Equatable {
     var needsGlobe = false
 }
 
+/// 손가락 하나가 키를 누르고 뗀 기록. 앱의 타자 연습만 받는다.
+struct TouchRecord: Codable, Equatable, Sendable {
+    var down: CGPoint
+    var up: CGPoint
+    /// `CACurrentMediaTime()` 기준의 초. 연습 화면이 문장 시작부터의 초로 바꾼다.
+    var downTime: Double
+    var upTime: Double
+    /// 누를 때 고른 키의 id.
+    var downKey: String
+    /// 실제로 들어간 글자. 대문자는 shift, 띄어쓰기는 " ". 아무것도 안 들어갔으면 nil.
+    var inserted: String?
+    /// 그 글자가 들어간 시각. 누른 때가 아니라 떼거나 다음 키를 누른 때이고, 두 번 누르기 간격은 이것으로 잰다.
+    var insertedTime: Double?
+    /// 누를 때 고른 키의 자리.
+    var keyFrame: CGRect
+}
+
 /// 추천 줄의 한 칸.
 struct BarItem: Equatable {
     enum Style { case normal, typed, replacement, undo, message, emoji }
@@ -323,6 +340,8 @@ final class KeyboardView: UIView {
     }
     /// 슬라이드를 마쳤다.
     var onSlide: ((SlidePath) -> Void)?
+    /// 손가락을 뗄 때 누른 자리를 알린다. 타자 연습만 쓰고 키보드 확장은 두지 않는다.
+    var onTouchRecord: ((TouchRecord) -> Void)?
     /// VoiceOver에서는 슬라이드를 쓰지 않는다. 시험에서 바꿔 넣는다.
     var isVoiceOverRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     /// 글자 키를 길게 눌러 숫자·기호 넣기. 끄면 예전과 같다.
@@ -420,6 +439,11 @@ final class KeyboardView: UIView {
         var location: CGPoint
         /// 글자·숫자·기호 키에서 시작한 터치.
         let startedOnCharacter: Bool
+        let downPoint: CGPoint
+        let downTime: Double
+        let downKey: Key
+        var inserted: String?
+        var insertedTime: Double?
     }
     /// 손가락 하나를 가리킨다. 시험에서는 아무 객체나 쓴다.
     typealias TouchID = ObjectIdentifier
@@ -484,6 +508,7 @@ final class KeyboardView: UIView {
         onMenu = nil
         onMenuFeedback = nil
         onSlide = nil
+        onTouchRecord = nil
         // 덮은 화면의 콜백도 컨트롤러를 가리키므로 떼고, 남은 타이머와 눌림 표시를 거둔다.
         cover = nil
         emojiSearch = nil
@@ -852,7 +877,10 @@ final class KeyboardView: UIView {
     }
 
     override func touchesEnded(_ ended: Set<UITouch>, with event: UIEvent?) {
-        for touch in ended { touchUp(TouchID(touch)) }
+        for touch in ended {
+            touches[TouchID(touch)]?.location = touch.location(in: self) // 뗀 자리
+            touchUp(TouchID(touch))
+        }
     }
 
     override func touchesCancelled(_ cancelled: Set<UITouch>, with event: UIEvent?) {
@@ -921,7 +949,7 @@ final class KeyboardView: UIView {
             onSpaceArm?(false)
             onAction?(.language)
         } else if !wasArmed {
-            onAction?(.space)
+            send(id, .space)
         }
     }
 
@@ -980,7 +1008,8 @@ final class KeyboardView: UIView {
         case .letter, .symbol: true
         default: false
         }
-        touches[id] = Touch(key: key, mode: mode, location: point, startedOnCharacter: startedOnCharacter)
+        touches[id] = Touch(key: key, mode: mode, location: point, startedOnCharacter: startedOnCharacter,
+                            downPoint: point, downTime: CACurrentMediaTime(), downKey: key)
         press(id, key)
         switch key.action {
         case .backspace: onAction?(.deletePress)
@@ -1076,7 +1105,7 @@ final class KeyboardView: UIView {
             // shift를 떼기 전에 누른 글자는 대문자다.
             commitPending()
             // shift에서 글자로 끌어다 떼면 그 글자 하나만 대문자로.
-            if !cancelled, case .letter = held.key.action { onAction?(held.key.action) }
+            if !cancelled, case .letter = held.key.action { send(id, held.key.action) }
             onAction?(.shiftRelease)
         case .delete(_, let swiping, let armed):
             deleteTimer?.invalidate()
@@ -1093,7 +1122,7 @@ final class KeyboardView: UIView {
                 onSpaceArm?(false)
                 if !cancelled { onAction?(.language) }
             } else if !cancelled, !wasArmed {
-                onAction?(.space)
+                send(id, .space)
             }
         case .cursor:
             keyViews.values.forEach { $0.isFaded = false }
@@ -1101,7 +1130,7 @@ final class KeyboardView: UIView {
         case .peek(let from, let start):
             // 끌어서 글자 위에서 떼면 넣고 원래 판으로 돌아온다.
             if !cancelled, held.key.id != start, held.key.showsPopup {
-                onAction?(held.key.action)
+                send(id, held.key.action)
                 onAction?(from == .letters ? .letters : (from == .numbers ? .numbers : .symbols))
             }
         case .slide:
@@ -1113,7 +1142,29 @@ final class KeyboardView: UIView {
         if alternateTouch == id { alternateTimer?.invalidate() }
         cursorTimer?.invalidate()
         release(id, held.key)
+        report(id)
         touches[id] = nil
+    }
+
+    private func send(_ id: TouchID, _ action: KeyAction) {
+        if onTouchRecord != nil {
+            touches[id]?.inserted = switch action {
+            case .letter(let letter): state.shifted ? letter.uppercased() : String(letter)
+            case .symbol(let text): text
+            case .space: " "
+            case .newline: "\n"
+            default: nil
+            }
+            if touches[id]?.inserted != nil { touches[id]?.insertedTime = CACurrentMediaTime() }
+        }
+        onAction?(action)
+    }
+
+    private func report(_ id: TouchID) {
+        guard let onTouchRecord, let held = touches[id] else { return }
+        onTouchRecord(TouchRecord(down: held.downPoint, up: held.location, downTime: held.downTime,
+                                  upTime: CACurrentMediaTime(), downKey: held.downKey.id,
+                                  inserted: held.inserted, insertedTime: held.insertedTime, keyFrame: held.downKey.frame))
     }
 
     private func commit(_ id: TouchID) {
@@ -1122,7 +1173,7 @@ final class KeyboardView: UIView {
         touches[id] = held
         cursorTimer?.invalidate()
         release(id, held.key)
-        onAction?(held.key.action)
+        send(id, held.key.action)
     }
 
     // MARK: - 길게 눌러 숫자·기호

@@ -9,8 +9,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     # 앱과 키보드 확장이 함께 쓰는 버전. 여기서만 고친다(규칙: CLAUDE.md).
-    MARKETING_VERSION: "1.14.2"
-    CURRENT_PROJECT_VERSION: "23"
+    MARKETING_VERSION: "1.15.0"
+    CURRENT_PROJECT_VERSION: "24"
 packages:
   KeyboardCore:
     path: Packages/KeyboardCore
@@ -26,6 +26,14 @@ targets:
     platform: iOS
     sources:
       - App
+      # ‘타자 연습’이 키보드 화면을 앱 안에 그대로 띄운다.
+      - Keyboard/KeyboardView.swift
+      - Keyboard/AIPanel.swift
+      - Keyboard/LanguageMenu.swift
+      - Keyboard/SlideGesture.swift
+      - Keyboard/EmojiSearchBar.swift
+      - Keyboard/EmojiPanel.swift
+      - Keyboard/ThemeBackground.swift
       # 앱의 ‘업데이트 내역’이 읽는다.
       - path: CHANGELOG.md
         buildPhase: resources
@@ -106,6 +114,9 @@ targets:
       - path: App/KeyboardTheme.swift
       - path: App/ThemeSetting.swift
       - path: App/Changelog.swift
+      - path: App/TypingPractice/TypingSentences.swift
+      - path: App/TypingPractice/TypingAnalysis.swift
+      - path: App/TypingPractice/TypingStore.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anpigon.aikeyboard.unittests
