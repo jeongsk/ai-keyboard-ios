@@ -20,6 +20,7 @@ struct AIKeyboardApp: App {
             SharedSettings.userStore.save(UserDictionary())
             SharedSettings.userStore.removeAllLearned()
             SharedSettings.phraseStore.removeAll()
+            TypingStore().removeAll()
         }
         // 시험용: 깨진 문구 파일을 만든다.
         if arguments.contains("-damagedPhrases") { SharedSettings.phraseStore.writeDamaged() }
@@ -170,6 +171,8 @@ struct ContentView: View {
                         .accessibilityIdentifier("userDictionary")
                     NavigationLink("자주 쓰는 문구") { PhrasesView() }
                         .accessibilityIdentifier("phrases")
+                    NavigationLink("타자 연습") { TypingPracticeView() }
+                        .accessibilityIdentifier("typingPractice")
                     NavigationLink("담아 둔 글") { ClipSettingsView() }
                         .accessibilityIdentifier("clips")
                     NavigationLink("AI") { AISettingsView() }
