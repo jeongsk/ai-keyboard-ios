@@ -179,7 +179,7 @@ private struct PracticeRunView: View {
             }
             PracticeKeyboard(keyboard: run.keyboard)
                 .frame(height: KeyboardView.height)
-                .padding(.bottom, PracticeKeyboard.systemRow)
+                .padding(.bottom, run.needsGlobe ? 0 : PracticeKeyboard.systemRow)
                 .background(SharedSettings.theme == .standard ? PracticeKeyboard.background : Color(uiColor: .systemBackground))
         }
         .ignoresSafeArea(.container, edges: .bottom)

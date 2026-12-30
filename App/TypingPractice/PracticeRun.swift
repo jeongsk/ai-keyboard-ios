@@ -22,6 +22,8 @@ final class PracticeRun {
     private(set) var typed = ""
     private(set) var strokeCount = 0
     private(set) var finished = false
+    /// 홈 버튼이 있는 iPhone은 확장이 키보드 안에 지구본 키를 그리고 아래에 시스템 줄이 없다.
+    let needsGlobe: Bool
 
     private let store = TypingStore()
     private var record = PracticeSession(date: Date(), doubleTapWindow: SharedSettings.doubleTap ? SharedSettings.doubleTapInterval.seconds : nil)
@@ -37,6 +39,10 @@ final class PracticeRun {
     var canAdvance: Bool { strokeCount * 2 >= sentence.keys.count }
 
     init() {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        needsGlobe = window?.safeAreaInsets.bottom == 0
+        // 지구본에는 동작을 붙이지 않아 눌러도 아무 일도 없다.
+        keyboard.state.needsGlobe = needsGlobe
         keyboard.theme = SharedSettings.theme
         keyboard.spaceSwipeEnabled = SharedSettings.spaceSwipe
         keyboard.longPressEnabled = SharedSettings.longPress
@@ -95,6 +101,7 @@ final class PracticeRun {
         var touch = touch
         touch.downTime -= start
         touch.upTime -= start
+        touch.insertedTime = touch.insertedTime.map { $0 - start }
         // 앞 문장에서 누르고 있던 손가락은 버린다.
         if touch.downTime >= 0 { touches.append(touch) }
     }

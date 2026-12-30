@@ -164,7 +164,9 @@ enum TypingAnalysis {
                 if i > 0, j > 1, let window = doubleTapWindow {
                     let want = expected[i - 1], first = actual[j - 2], second = actual[j - 1]
                     if shiftable.contains(want), first.key == want.lowercased(), second.key == first.key,
-                       second.touch.downTime - first.touch.downTime <= window {
+                       let firstAt = first.touch.insertedTime, let secondAt = second.touch.insertedTime,
+                       // `InputSession`처럼 글자가 들어간 시각의 간격을 본다.
+                       secondAt - firstAt <= window {
                         offer(i - 1, j - 2, 0, .doubled(want, first, second))
                     }
                 }

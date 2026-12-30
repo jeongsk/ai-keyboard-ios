@@ -39,9 +39,10 @@ final class TypingPracticeTests: XCTestCase {
     // MARK: 종류별 분류
 
     private func touch(_ inserted: String?, down: String? = nil, at time: Double = 0, hold: Double = 0.1,
-                       point: CGPoint = .zero, frame: CGRect = .zero) -> TouchRecord {
+                       point: CGPoint = .zero, frame: CGRect = .zero, insertedAt: Double? = nil) -> TouchRecord {
         let id = down ?? (inserted == " " ? "space" : inserted!.lowercased())
-        return TouchRecord(down: point, up: point, downTime: time, upTime: time + hold, downKey: id, inserted: inserted, keyFrame: frame)
+        return TouchRecord(down: point, up: point, downTime: time, upTime: time + hold, downKey: id, inserted: inserted,
+                           insertedTime: inserted == nil ? nil : insertedAt ?? time + hold, keyFrame: frame)
     }
 
     private func typed(_ list: [String]) -> [TouchRecord] {
@@ -109,6 +110,16 @@ final class TypingPracticeTests: XCTestCase {
         XCTAssertFalse(report("까", quick, korean: true).mistakes.isEmpty, "두 번 누르기를 끄면 틀린 것이다")
         let slow = [touch("r", at: 0), touch("r", at: 1), touch("k", at: 2)]
         XCTAssertEqual(report("까", slow, korean: true, window: 0.3).mistakes, [.shift: 1, .extra: 1])
+    }
+
+    /// 키보드는 누른 때가 아니라 글자가 들어간 때의 간격으로 두 번 누름을 정한다.
+    func testDoubleTapUsesTheTimeTheLetterWentIn() {
+        // 누른 간격 0.2초는 창 안이지만, 뒤 키를 오래 눌러 들어간 간격은 0.5초다.
+        let late = [touch("r", at: 0, insertedAt: 0.1), touch("r", at: 0.2, insertedAt: 0.6), touch("k", at: 1)]
+        XCTAssertEqual(report("까", late, korean: true, window: 0.3).mistakes, [.shift: 1, .extra: 1])
+        // 누른 간격 0.5초는 창 밖이지만, 앞 키를 오래 눌러 들어간 간격은 0.2초다.
+        let early = [touch("r", at: 0, insertedAt: 0.4), touch("r", at: 0.5, insertedAt: 0.6), touch("k", at: 1)]
+        XCTAssertEqual(report("까", early, korean: true, window: 0.3).mistakes, [:])
     }
 
     func testStrokesFollowThePressOrder() {
@@ -231,7 +242,7 @@ final class TypingPracticeTests: XCTestCase {
         CGPoint(x: frame(view, id).midX, y: frame(view, id).midY)
     }
 
-    func testKeyboardReportsWhereTheFingerWas() {
+    func testKeyboardReportsWhereTheFingerWas() throws {
         let view = keyboard()
         var records: [TouchRecord] = []
         view.onTouchRecord = { records.append($0) }
@@ -244,6 +255,9 @@ final class TypingPracticeTests: XCTestCase {
         XCTAssertEqual(records[0].up, point)
         XCTAssertEqual(records[0].downKey, "q")
         XCTAssertEqual(records[0].inserted, "q")
+        let insertedTime = try XCTUnwrap(records[0].insertedTime)
+        XCTAssertGreaterThanOrEqual(insertedTime, records[0].downTime)
+        XCTAssertLessThanOrEqual(insertedTime, records[0].upTime)
         XCTAssertEqual(records[0].keyFrame, frame(view, "q"))
         XCTAssertGreaterThanOrEqual(records[0].upTime, records[0].downTime)
     }

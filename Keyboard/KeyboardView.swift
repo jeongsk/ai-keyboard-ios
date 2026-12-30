@@ -27,6 +27,8 @@ struct TouchRecord: Codable, Equatable, Sendable {
     var downKey: String
     /// 실제로 들어간 글자. 대문자는 shift, 띄어쓰기는 " ". 아무것도 안 들어갔으면 nil.
     var inserted: String?
+    /// 그 글자가 들어간 시각. 누른 때가 아니라 떼거나 다음 키를 누른 때이고, 두 번 누르기 간격은 이것으로 잰다.
+    var insertedTime: Double?
     /// 누를 때 고른 키의 자리.
     var keyFrame: CGRect
 }
@@ -441,6 +443,7 @@ final class KeyboardView: UIView {
         let downTime: Double
         let downKey: Key
         var inserted: String?
+        var insertedTime: Double?
     }
     /// 손가락 하나를 가리킨다. 시험에서는 아무 객체나 쓴다.
     typealias TouchID = ObjectIdentifier
@@ -1152,6 +1155,7 @@ final class KeyboardView: UIView {
             case .newline: "\n"
             default: nil
             }
+            if touches[id]?.inserted != nil { touches[id]?.insertedTime = CACurrentMediaTime() }
         }
         onAction?(action)
     }
@@ -1160,7 +1164,7 @@ final class KeyboardView: UIView {
         guard let onTouchRecord, let held = touches[id] else { return }
         onTouchRecord(TouchRecord(down: held.downPoint, up: held.location, downTime: held.downTime,
                                   upTime: CACurrentMediaTime(), downKey: held.downKey.id,
-                                  inserted: held.inserted, keyFrame: held.downKey.frame))
+                                  inserted: held.inserted, insertedTime: held.insertedTime, keyFrame: held.downKey.frame))
     }
 
     private func commit(_ id: TouchID) {

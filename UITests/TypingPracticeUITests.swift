@@ -13,7 +13,7 @@ final class TypingPracticeUITests: XCTestCase {
         app.launchArguments = ["-reset"] + extra
         app.launch()
         let row = app.buttons["typingPractice"]
-        for _ in 0..<8 where !row.isHittable { app.swipeUp() }
+        for _ in 0..<20 where !row.isHittable { app.swipeUp() }
         row.tap()
         XCTAssertTrue(app.buttons["startPractice"].waitForExistence(timeout: 5))
     }
