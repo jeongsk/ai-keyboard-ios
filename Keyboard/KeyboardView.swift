@@ -352,6 +352,8 @@ final class KeyboardView: UIView {
     /// 커서를 한 글자, 한 줄 옮기는 데 끄는 거리.
     static let cursorColumn: CGFloat = 9
     static let cursorLine: CGFloat = 18
+    /// 글자를 누른 손끝이 키 밖으로 이만큼 벗어나야 옆 키로 옮긴다. 손끝이 조금 밀려 옆 글자가 들어가지 않게 한다.
+    static let keySlip: CGFloat = 14
     let globeButton = UIButton(type: .system)
 
     var state = KeyboardState() {
@@ -416,6 +418,8 @@ final class KeyboardView: UIView {
         var key: Key
         var mode: Mode
         var location: CGPoint
+        /// 글자·숫자·기호 키에서 시작한 터치.
+        let startedOnCharacter: Bool
     }
     /// 손가락 하나를 가리킨다. 시험에서는 아무 객체나 쓴다.
     typealias TouchID = ObjectIdentifier
@@ -820,9 +824,7 @@ final class KeyboardView: UIView {
     /// 빈틈은 가장 가까운 키가 받는다.
     private func key(at point: CGPoint) -> Key? {
         guard point.y >= Self.barHeight else { return nil }
-        func distance(_ r: CGRect) -> CGFloat {
-            hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
-        }
+        func distance(_ r: CGRect) -> CGFloat { Self.distance(point, r) }
         guard isSplit else { return keys.min { distance($0.frame) < distance($1.frame) } }
         // 나눈 자판은 줄을 먼저 고른다. 안쪽으로 튀어나온 아래윗줄 키가 가운데 빈 곳을 받지 않게 한다.
         func rowDistance(_ r: CGRect) -> CGFloat { max(r.minY - point.y, 0, point.y - r.maxY) }
@@ -830,6 +832,11 @@ final class KeyboardView: UIView {
         guard let key = keys.filter({ rowDistance($0.frame) == near }).min(by: { distance($0.frame) < distance($1.frame) }) else { return nil }
         let inward = key.frame.midX < bounds.midX ? point.x - key.frame.maxX : key.frame.minX - point.x
         return inward > 8 ? nil : key
+    }
+
+    /// 점에서 사각형까지의 거리. 안이면 0이다.
+    private static func distance(_ point: CGPoint, _ r: CGRect) -> CGFloat {
+        hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
     }
 
     private var isCursorMode: Bool {
@@ -969,7 +976,11 @@ final class KeyboardView: UIView {
         default:
             break
         }
-        touches[id] = Touch(key: key, mode: mode, location: point)
+        let startedOnCharacter = switch key.action {
+        case .letter, .symbol: true
+        default: false
+        }
+        touches[id] = Touch(key: key, mode: mode, location: point, startedOnCharacter: startedOnCharacter)
         press(id, key)
         switch key.action {
         case .backspace: onAction?(.deletePress)
@@ -1011,6 +1022,8 @@ final class KeyboardView: UIView {
         case .press, .peek, .shift:
             // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
             guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
+            if case .press = held.mode, held.startedOnCharacter,
+               Self.distance(point, held.key.frame) < Self.keySlip { return }
             if held.key.action == .language { menuTimer?.invalidate() }
             // 다른 키로 옮기면 그 키의 글자를 넣는다. 길게 누르기는 처음 누른 키에서만 된다.
             if alternateTouch == id { alternateTimer?.invalidate() }
