@@ -251,10 +251,26 @@ public final class InputSession {
     /// 커서 앞 지금 낱말에 실제로 들어간 글자를 친 키(소문자)로. 낱말 첫머리면 "", 알 수 없으면 nil.
     /// 글 칸에서 읽어, 커서를 옮기거나 지우거나 자동으로 바뀐 뒤에도 맞는다. 두 번 눌러 만든 쌍자음은 키 하나다.
     public var keysBeforeCaret: String? {
-        let actual = client.contextBefore ?? ""
-        // 친 글이 있는데 글 칸이 아무것도 주지 않으면 모르는 것이다. 줄을 바꾼 뒤에는 비워 주는 칸이 있다.
-        if actual.isEmpty { return expected.isEmpty || expected.last?.isNewline == true ? "" : nil }
-        let word = String(actual.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" }.reversed())
+        var text = client.contextBefore ?? ""
+        // 빠르게 칠 때 글 칸은 방금 넣은 글자가 빠진 옛 값을 줄 수 있다. 그때는 우리가 아는 글을 읽는다.
+        let recently = now() - lastKeyTime <= Self.staleWindow
+        switch compare(text) {
+        case .external:
+            break
+        case .stale:
+            text = expected
+        case .current:
+            // 지운 직후의 늦은 값은 지금 글보다 길어 expected의 뒤와도 맞는다.
+            if recently, text != expected, recent.contains(text) { text = expected }
+        case .unknown:
+            if recently, fieldReportsText, recent.contains(text) {
+                text = expected
+            } else if expected.last?.isNewline != true {
+                // 친 글이 있는데 글 칸이 아무것도 주지 않으면 모르는 것이다. 줄을 바꾼 뒤에는 비워 주는 칸이 있다.
+                return nil
+            }
+        }
+        let word = String(text.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" }.reversed())
         if word.isEmpty { return "" }
         switch layout {
         case .korean: return Dubeolsik.keys(for: word)?.lowercased()
@@ -938,29 +954,36 @@ public final class InputSession {
     @discardableResult
     private func sync() -> Context {
         let actual = client.contextBefore ?? ""
+        let state = compare(actual)
+        if !actual.isEmpty { fieldReportsText = true }
+        switch state {
+        case .external:
+            forget()
+            expected = actual
+            recent = []
+        case .current:
+            // 글 칸이 더 긴 앞부분을 주기 시작하면 따라간다.
+            if actual.count > expected.count { expected = actual }
+        case .stale, .unknown:
+            break
+        }
+        return state
+    }
+
+    /// 글 칸이 준 앞글이 우리가 아는 것과 어떤 사이인지. 아무것도 바꾸지 않는다.
+    private func compare(_ actual: String) -> Context {
         if actual.isEmpty {
             if expected.isEmpty { return .current }
             // 줄을 지운 직후의 빈 문맥은 우리가 한 일이다.
             if deletedLine != nil { return .unknown }
             // 문맥을 주던 칸이 키 입력 뒤 한참 지나 비어 있으면 보내기 등으로 비워진 것이다.
             guard fieldReportsText, now() - lastKeyTime > Self.staleWindow else { return .unknown }
-            forget()
-            expected = ""
-            recent = []
             return .external
         }
-        fieldReportsText = true
-        if matches(actual, expected) {
-            // 글 칸이 더 긴 앞부분을 주기 시작하면 따라간다.
-            if actual.count > expected.count { expected = actual }
-            return .current
-        }
+        if matches(actual, expected) { return .current }
         if now() - lastKeyTime <= Self.staleWindow, recent.contains(where: { matches(actual, $0) }) {
             return .stale
         }
-        forget()
-        expected = actual
-        recent = []
         return .external
     }
 
