@@ -448,7 +448,10 @@ final class KeyboardView: UIView {
         let startedOnCharacter: Bool
         let downPoint: CGPoint
         let downTime: Double
-        let downKey: Key
+        /// 기록에 남길 키. 길게 눌러 숫자·기호로 바뀌면 그 키로 고친다.
+        var downKey: Key
+        /// 낱말 확률로 바꾸기 전에 누른 점으로 고른 키.
+        let nearest: Key
         /// 낱말 확률로 옆 키로 바꿔 골랐다.
         var corrected = false
         var inserted: String?
@@ -1010,7 +1013,7 @@ final class KeyboardView: UIView {
         default: false
         }
         touches[id] = Touch(key: key, mode: mode, location: point, startedOnCharacter: startedOnCharacter,
-                            downPoint: point, downTime: CACurrentMediaTime(), downKey: key)
+                            downPoint: point, downTime: CACurrentMediaTime(), downKey: key, nearest: nearest)
         touches[id]?.corrected = key.id != nearest.id
         press(id, key)
         switch key.action {
@@ -1062,6 +1065,7 @@ final class KeyboardView: UIView {
             if alternateTouch == id { alternateTimer?.invalidate() }
             release(id, held.key)
             held.key = key
+            held.corrected = false
             touches[id] = held
             press(id, key)
         case .delete(let startX, var swiping, let armed):
@@ -1190,10 +1194,17 @@ final class KeyboardView: UIView {
     }
 
     /// 누르고 있는 글자를 숫자·기호로 바꿔 둔다. 떼면 그것이 들어간다.
+    /// 숫자·기호는 낱말로 짐작할 것이 아니어서, 옆 키로 바꿔 골랐어도 누른 점의 키 것을 넣는다.
     private func showAlternate(_ id: TouchID) {
-        guard var held = touches[id], case .press = held.mode, case .letter = held.key.action,
-              let alternate = held.key.alternate else { return }
+        guard var held = touches[id], case .press = held.mode, case .letter = held.key.action else { return }
+        let pointed = held.corrected ? held.nearest : held.key
+        guard let alternate = pointed.alternate else { return }
         release(id, held.key)
+        if held.corrected {
+            held.key = pointed
+            held.downKey = pointed
+            held.corrected = false
+        }
         held.key.action = .symbol(alternate)
         held.key.title = alternate
         touches[id] = held

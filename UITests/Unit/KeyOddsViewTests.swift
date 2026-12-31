@@ -137,6 +137,80 @@ final class KeyOddsViewTests: XCTestCase {
         }
     }
 
+    // MARK: 길게 누르기
+
+    private func pressed(_ id: String) -> Bool {
+        let key = view.subviews.first { $0.accessibilityIdentifier == id }!
+        return Mirror(reflecting: key).children.first { $0.label == "isPressed" }!.value as! Bool
+    }
+
+    /// 누른 키 위에 뜬 말풍선의 글자.
+    private func popup(_ title: String) -> UILabel? {
+        view.subviews.filter { !$0.isAccessibilityElement }.flatMap(\.subviews)
+            .compactMap { $0 as? UILabel }.first { $0.text == title }
+    }
+
+    /// 길게 눌러 넣는 숫자·기호는 낱말 확률로 바꾸기 전의 키 것이다.
+    func testLongPressTypesTheAlternateOfThePointedKey() async throws {
+        view.longPressEnabled = true
+        for (context, point, letter, pointed, alternate) in [
+            ("th", { self.nearE }, "e", "w", "2"),
+            // 낱말 첫머리.
+            ("", { CGPoint(x: self.frame("q").maxX + 2, y: self.frame("q").midY + 3) }, "w", "q", "1"),
+        ] as [(String, () -> CGPoint, Character, String, String)] {
+            word = context
+            XCTAssertEqual(tap(point()), [.letter(letter)], "짧게 누르면 보정한 글자")
+
+            var records: [TouchRecord] = []
+            view.onTouchRecord = { records.append($0) }
+            actions = []
+            let finger = Finger()
+            view.touchDown(ObjectIdentifier(finger), at: point())
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(pressed(pointed))
+            XCTAssertFalse(pressed(String(letter)))
+            // 화면 끝 키의 말풍선은 안쪽으로 밀린다.
+            let half = (frame(pointed).width + 26) / 2
+            XCTAssertEqual(try XCTUnwrap(popup(alternate)).frame.midX, max(frame(pointed).midX, 2 + half), accuracy: 0.5)
+            // 조금 흔들려도 그대로다.
+            view.touchMove(ObjectIdentifier(finger), to: CGPoint(x: point().x - 1, y: point().y + 1))
+            view.touchUp(ObjectIdentifier(finger))
+            XCTAssertEqual(actions, [.symbol(alternate)])
+            XCTAssertFalse(pressed(pointed))
+            XCTAssertFalse(pressed(String(letter)))
+            XCTAssertNil(popup(alternate))
+            XCTAssertEqual(records.map(\.downKey), [pointed])
+            XCTAssertEqual(records.map(\.inserted), [alternate])
+            XCTAssertEqual(records.map(\.keyFrame.integral), [frame(pointed).integral])
+            view.onTouchRecord = nil
+        }
+    }
+
+    /// 길게 누른 뒤 다른 키로 끌면 그 키의 글자다.
+    func testDraggingAfterALongPressTypesTheOtherLetter() async throws {
+        view.longPressEnabled = true
+        let finger = Finger()
+        view.touchDown(ObjectIdentifier(finger), at: nearE)
+        try await Task.sleep(for: .milliseconds(600))
+        view.touchMove(ObjectIdentifier(finger), to: center("t"))
+        view.touchUp(ObjectIdentifier(finger))
+        XCTAssertEqual(actions, [.letter("t")])
+    }
+
+    /// 다른 키로 옮긴 뒤에는 보통의 14pt 규칙이라, 누른 자리로 돌아오면 그 자리의 키다.
+    func testComingBackAfterDraggingAwayFollowsTheNormalRule() {
+        XCTAssertEqual(tap(nearE, moves: [center("q"), nearE]), [.letter("w")])
+    }
+
+    /// 보정은 글자 키에서만 하고 글자 키에는 모두 숫자·기호가 있어, 보정 전 키에 없는 경우는 없다.
+    func testEveryLetterHasAnAlternate() {
+        view.longPressEnabled = true
+        for letter in "qwertyuiopasdfghjklzxcvbnm" {
+            let key = view.subviews.first { $0.accessibilityIdentifier == String(letter) }!
+            XCTAssertEqual(key.accessibilityCustomActions?.count, 1, String(letter))
+        }
+    }
+
     /// 주소·이메일·암호 칸과 자동 바꾸기를 끈 칸에서는 다시 고르지 않는다.
     func testSensitiveFieldsAreNotCorrected() {
         func off(plain: Bool = false, secure: Bool = false, autocorrection: UITextAutocorrectionType = .default,
@@ -150,6 +224,13 @@ final class KeyOddsViewTests: XCTestCase {
         XCTAssertTrue(off(autocorrection: .no))
         XCTAssertTrue(off(type: .password))
         XCTAssertTrue(off(type: .emailAddress))
+
+        // 주소 칸(`textContentType`)은 키만 바꿔 고르지 않고, 학습을 막는 목록에는 넣지 않는다.
+        XCTAssertFalse(off(type: .URL))
+        XCTAssertFalse(KeyboardViewController.correctsKeys(isSensitive: false, contentType: .URL))
+        XCTAssertTrue(KeyboardViewController.correctsKeys(isSensitive: false, contentType: nil))
+        XCTAssertTrue(KeyboardViewController.correctsKeys(isSensitive: false, contentType: .name))
+        XCTAssertFalse(KeyboardViewController.correctsKeys(isSensitive: true, contentType: nil))
     }
 
     /// 문맥은 `InputSession`에서 읽어, 지운 뒤에도 맞는다.

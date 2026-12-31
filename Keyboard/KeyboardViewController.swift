@@ -89,7 +89,9 @@ final class KeyboardViewController: UIInputViewController {
         // 주소·이메일·암호 칸과 자동 바꾸기를 끈 칸에서는 누른 키를 낱말 확률로 다시 고르지 않는다.
         // 이모지를 찾는 동안에는 글 칸의 낱말이 치는 낱말이 아니다.
         keyboard.wordKeys = { [weak self] in
-            guard let self, emojiQuery == nil, !isSensitiveField else { return nil }
+            guard let self, emojiQuery == nil,
+                  Self.correctsKeys(isSensitive: isSensitiveField, contentType: textDocumentProxy.textContentType ?? nil)
+            else { return nil }
             return session.keysBeforeCaret
         }
         keyboard.onTouchDown = { [unowned self] in
@@ -1291,6 +1293,11 @@ final class KeyboardViewController: UIInputViewController {
             .creditCardMiddleName, .creditCardFamilyName,
         ]
         return sensitive.contains(contentType)
+    }
+
+    /// 누른 키를 낱말 확률로 다시 골라도 되는 칸인지. 주소를 받는 `.URL` 칸은 학습은 두고 이것만 끈다.
+    static func correctsKeys(isSensitive: Bool, contentType: UITextContentType?) -> Bool {
+        !isSensitive && contentType != .URL
     }
 
     private var allowsLearning: Bool {
