@@ -1,3 +1,4 @@
+import KeyOdds
 import UIKit
 
 enum KeyAction: Equatable {
@@ -340,6 +341,12 @@ final class KeyboardView: UIView {
     }
     /// 슬라이드를 마쳤다.
     var onSlide: ((SlidePath) -> Void)?
+    /// 커서 앞 지금 낱말에 들어간 키(`InputSession.keysBeforeCaret`). nil이면 낱말 확률로 다시 고르지 않는다.
+    /// 없거나 nil을 돌려주는 동안(주소·암호 칸, 낱말을 모를 때)에도 누른 점은 올려서 고른다.
+    var wordKeys: (() -> String?)?
+    /// 처음 글자를 누를 때 읽는다. mmap이라 메모리에는 읽은 쪽만 올라온다.
+    private lazy var koreanOdds = KeyOdds(korean: true)
+    private lazy var englishOdds = KeyOdds(korean: false)
     /// 손가락을 뗄 때 누른 자리를 알린다. 타자 연습만 쓰고 키보드 확장은 두지 않는다.
     var onTouchRecord: ((TouchRecord) -> Void)?
     /// VoiceOver에서는 슬라이드를 쓰지 않는다. 시험에서 바꿔 넣는다.
@@ -441,7 +448,12 @@ final class KeyboardView: UIView {
         let startedOnCharacter: Bool
         let downPoint: CGPoint
         let downTime: Double
-        let downKey: Key
+        /// 기록에 남길 키. 길게 눌러 숫자·기호로 바뀌면 그 키로 고친다.
+        var downKey: Key
+        /// 낱말 확률로 바꾸기 전에 누른 점으로 고른 키.
+        let nearest: Key
+        /// 낱말 확률로 옆 키로 바꿔 골랐다.
+        var corrected = false
         var inserted: String?
         var insertedTime: Double?
     }
@@ -509,6 +521,7 @@ final class KeyboardView: UIView {
         onMenuFeedback = nil
         onSlide = nil
         onTouchRecord = nil
+        wordKeys = nil
         // 덮은 화면의 콜백도 컨트롤러를 가리키므로 떼고, 남은 타이머와 눌림 표시를 거둔다.
         cover = nil
         emojiSearch = nil
@@ -620,15 +633,11 @@ final class KeyboardView: UIView {
 
     /// 가로 화면: 양쪽 엄지에 맞춰 좌우로 나눈다. 줄과 글자는 세로 배치와 같고 키가 낮다.
     private func makeSplitKeys(width: CGFloat) -> [Key] {
-        let margin: CGFloat = 6.67, gap: CGFloat = 6
-        let half = width * 0.395
-        let pitch = (half + gap) / 5
         /// 왼쪽이나 오른쪽 반에서 `from`번째 칸부터 `count`칸.
         func frame(_ index: Int, right: Bool, _ from: CGFloat, _ count: CGFloat) -> CGRect {
-            let left = right ? width - margin - half : margin
-            return CGRect(x: left + from * pitch, y: Self.barHeight + 4 + CGFloat(index) * 42,
-                          width: count * pitch - gap, height: 35)
+            KeyLayout.splitFrame(width: width, top: Self.barHeight, row: index, right: right, from: from, count: count)
         }
+        let layout = KeyLayout.split(width: width, top: Self.barHeight)
         var keys: [Key] = []
         func symbols(_ index: Int, _ list: String, right: Bool, from: CGFloat = 0, span: CGFloat = 1) {
             for (offset, character) in list.enumerated() {
@@ -637,22 +646,17 @@ final class KeyboardView: UIView {
                                 title: text, fontSize: 22, label: text))
             }
         }
-        func letters(_ index: Int, _ list: String, right: Bool, from: CGFloat) {
-            for (offset, letter) in list.enumerated() {
-                keys.append(letterKey(letter, frame: frame(index, right: right, from + CGFloat(offset), 1)))
-            }
+        func letters(_ list: String) {
+            for letter in list { keys.append(letterKey(letter, frame: layout.letters[letter]!)) }
         }
 
-        let side = frame(2, right: false, 0, 1.5)
+        let side = layout.shift
         switch state.plane {
         case .letters:
-            letters(0, "qwert", right: false, from: 0)
-            letters(0, "yuiop", right: true, from: 0)
-            letters(1, "asdfg", right: false, from: 0.5)
-            letters(1, "hjkl", right: true, from: 0.5)
+            // VoiceOver가 읽는 순서대로: 윗줄, 가운뎃줄, shift, 아랫줄.
+            letters("qwertyuiopasdfghjkl")
             keys.append(shiftKey(side))
-            letters(2, "zxcv", right: false, from: 1.5)
-            letters(2, "bnm", right: true, from: 0.5)
+            letters("zxcvbnm")
         case .numbers, .symbols:
             let isNumbers = state.plane == .numbers
             symbols(0, isNumbers ? "12345" : "[]{}#", right: false)
@@ -663,7 +667,7 @@ final class KeyboardView: UIView {
             symbols(2, ".,?", right: false, from: 1.5, span: 4 / 3)
             symbols(2, "!'", right: true, from: 0.5, span: 1.5)
         }
-        keys.append(deleteKey(frame(2, right: true, 3.5, 1.5)))
+        keys.append(deleteKey(layout.delete))
 
         let toLetters = state.plane != .letters
         keys.append(planeKey(frame(3, right: false, 0, toLetters ? 2 : 1)))
@@ -747,18 +751,14 @@ final class KeyboardView: UIView {
             }
         }
 
-        let sideWidth = unit + 12
-        let side = CGRect(x: margin, y: y(2), width: sideWidth, height: height)
-        let delete = deleteKey(CGRect(x: width - margin - sideWidth - 0.33, y: y(2), width: sideWidth + 0.33, height: height))
+        let layout = KeyLayout.full(width: width, top: Self.barHeight)
+        let side = layout.shift
+        let delete = deleteKey(layout.delete)
 
         switch state.plane {
         case .letters:
-            for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
-                var x = centered(letters.count, unit)
-                for letter in letters {
-                    keys.append(letterKey(letter, frame: CGRect(x: x, y: y(row), width: unit, height: height)))
-                    x += unit + gap
-                }
+            for letter in "qwertyuiopasdfghjklzxcvbnm" {
+                keys.append(letterKey(letter, frame: layout.letters[letter]!))
             }
             keys.append(shiftKey(side))
         case .numbers, .symbols:
@@ -846,22 +846,25 @@ final class KeyboardView: UIView {
         return self
     }
 
-    /// 빈틈은 가장 가까운 키가 받는다.
+    /// 빈틈은 가장 가까운 키가 받는다. 손끝은 아래로 처지므로 누른 점을 조금 올려 고른다.
+    /// VoiceOver에서는 짚은 키가 그대로 들어가야 해서 올리지 않는다.
     private func key(at point: CGPoint) -> Key? {
         guard point.y >= Self.barHeight else { return nil }
-        func distance(_ r: CGRect) -> CGFloat { Self.distance(point, r) }
-        guard isSplit else { return keys.min { distance($0.frame) < distance($1.frame) } }
-        // 나눈 자판은 줄을 먼저 고른다. 안쪽으로 튀어나온 아래윗줄 키가 가운데 빈 곳을 받지 않게 한다.
-        func rowDistance(_ r: CGRect) -> CGFloat { max(r.minY - point.y, 0, point.y - r.maxY) }
-        let near = keys.map { rowDistance($0.frame) }.min() ?? 0
-        guard let key = keys.filter({ rowDistance($0.frame) == near }).min(by: { distance($0.frame) < distance($1.frame) }) else { return nil }
-        let inward = key.frame.midX < bounds.midX ? point.x - key.frame.maxX : key.frame.minX - point.x
-        return inward > 8 ? nil : key
+        let chosen = isVoiceOverRunning() ? point : KeyTouch.lifted(point)
+        return KeyTouch.nearest(to: chosen, in: keys.map(\.frame), split: isSplit, midX: bounds.midX).map { keys[$0] }
     }
 
-    /// 점에서 사각형까지의 거리. 안이면 0이다.
-    private static func distance(_ point: CGPoint, _ r: CGRect) -> CGFloat {
-        hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY))
+    /// 새로 누른 글자 키를 낱말 확률로 다시 고른다. 두 키의 경계 가까이를 눌렀을 때만 바뀐다.
+    private func corrected(_ key: Key, at point: CGPoint) -> Key {
+        guard case .letter(let letter) = key.action, !isVoiceOverRunning(), let word = wordKeys?(),
+              let odds = state.korean ? koreanOdds : englishOdds else { return key }
+        var letters: [Character: CGRect] = [:]
+        for key in keys {
+            if case .letter(let letter) = key.action { letters[letter] = key.frame }
+        }
+        let chosen = KeyTouch.correct(letter, at: KeyTouch.lifted(point), letters: letters, word: word,
+                                      korean: state.korean, odds: odds)
+        return chosen == letter ? key : keys.first { $0.action == .letter(chosen) } ?? key
     }
 
     private var isCursorMode: Bool {
@@ -980,7 +983,8 @@ final class KeyboardView: UIView {
         for (other, held) in touches {
             if case .delete(_, true, _) = held.mode { touchUp(other, cancelled: true) }
         }
-        guard let key = key(at: point) else { return }
+        guard let nearest = self.key(at: point) else { return }
+        let key = corrected(nearest, at: point)
         onTouchDown?()
         var mode = Mode.press
         alternateTimer?.invalidate()
@@ -1009,7 +1013,8 @@ final class KeyboardView: UIView {
         default: false
         }
         touches[id] = Touch(key: key, mode: mode, location: point, startedOnCharacter: startedOnCharacter,
-                            downPoint: point, downTime: CACurrentMediaTime(), downKey: key)
+                            downPoint: point, downTime: CACurrentMediaTime(), downKey: key, nearest: nearest)
+        touches[id]?.corrected = key.id != nearest.id
         press(id, key)
         switch key.action {
         case .backspace: onAction?(.deletePress)
@@ -1051,13 +1056,16 @@ final class KeyboardView: UIView {
         case .press, .peek, .shift:
             // 스페이스는 누른 채 움직여도 다른 키로 넘어가지 않는다.
             guard held.key.action != .space, let key = key(at: point), key.id != held.key.id else { return }
+            // 옆 키로 바꿔 고른 터치는 누른 점이 그 키에서 멀 수 있어, 누른 점에서 움직인 거리도 본다.
             if case .press = held.mode, held.startedOnCharacter,
-               Self.distance(point, held.key.frame) < Self.keySlip { return }
+               KeyTouch.distance(point, held.key.frame) < Self.keySlip
+                || held.corrected && hypot(point.x - held.downPoint.x, point.y - held.downPoint.y) < Self.keySlip { return }
             if held.key.action == .language { menuTimer?.invalidate() }
             // 다른 키로 옮기면 그 키의 글자를 넣는다. 길게 누르기는 처음 누른 키에서만 된다.
             if alternateTouch == id { alternateTimer?.invalidate() }
             release(id, held.key)
             held.key = key
+            held.corrected = false
             touches[id] = held
             press(id, key)
         case .delete(let startX, var swiping, let armed):
@@ -1186,10 +1194,17 @@ final class KeyboardView: UIView {
     }
 
     /// 누르고 있는 글자를 숫자·기호로 바꿔 둔다. 떼면 그것이 들어간다.
+    /// 숫자·기호는 낱말로 짐작할 것이 아니어서, 옆 키로 바꿔 골랐어도 누른 점의 키 것을 넣는다.
     private func showAlternate(_ id: TouchID) {
-        guard var held = touches[id], case .press = held.mode, case .letter = held.key.action,
-              let alternate = held.key.alternate else { return }
+        guard var held = touches[id], case .press = held.mode, case .letter = held.key.action else { return }
+        let pointed = held.corrected ? held.nearest : held.key
+        guard let alternate = pointed.alternate else { return }
         release(id, held.key)
+        if held.corrected {
+            held.key = pointed
+            held.downKey = pointed
+            held.corrected = false
+        }
         held.key.action = .symbol(alternate)
         held.key.title = alternate
         touches[id] = held

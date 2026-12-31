@@ -216,6 +216,39 @@ final class TypingPracticeTests: XCTestCase {
         }
     }
 
+    /// 방식 번호를 남기기 전의 기록도 그대로 읽힌다.
+    func testOldRecordsWithoutAMethodAreRead() throws {
+        let store = temporaryStore()
+        let json = #"[{"id":"00000000-0000-0000-0000-000000000001","date":0,"sentences":[{"sentence":0,"touches":[]}]}]"#
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: store.file)
+        XCTAssertEqual(store.sessions.map(\.method), [nil])
+        XCTAssertTrue(store.save(PracticeSession(date: Date(), method: TypingAnalysis.method)))
+        XCTAssertEqual(store.sessions.map(\.method), [nil, TypingAnalysis.method])
+    }
+
+    /// 새 기록이 쌓여도 옛 방식의 기록은 밀려나지 않는다.
+    func testEachMethodKeepsItsOwnTenSessions() {
+        let store = temporaryStore()
+        let old = (0..<12).map { PracticeSession(date: Date(timeIntervalSince1970: Double($0))) }
+        let new = (0..<12).map { PracticeSession(date: Date(timeIntervalSince1970: Double(100 + $0)), method: 2) }
+        for session in old + new { store.save(session) }
+        XCTAssertEqual(store.sessions, Array(old.suffix(10)) + Array(new.suffix(10)))
+    }
+
+    func testReportsAreCountedByMethod() {
+        func session(_ keys: [String], method: Int?) -> PracticeSession {
+            PracticeSession(date: Date(), method: method, sentences: [SentenceLog(sentence: 0, touches: typed(keys))])
+        }
+        let sentences = [TypingSentence(text: "asd", korean: false)]
+        let (current, old) = TypingAnalysis.split([session(["a", "d", "d"], method: nil), session(["a", "s", "d"], method: 2)])
+        XCTAssertEqual(TypingAnalysis.report(current, sentences: sentences).accuracy, 1)
+        let before = TypingAnalysis.report(old, sentences: sentences)
+        XCTAssertEqual(before.correct, 2)
+        XCTAssertEqual(before.neighborPerHundred ?? 0, 100.0 / 3, accuracy: 0.001)
+        XCTAssertNil(TypingReport().neighborPerHundred)
+    }
+
     /// 키보드와 함께 쓰는 App Group이 아니라 앱의 저장 공간이다.
     func testDefaultLocationIsInsideTheAppContainer() {
         XCTAssertTrue(TypingStore().directory.path.hasPrefix(URL.applicationSupportDirectory.path))

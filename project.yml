@@ -9,8 +9,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     # 앱과 키보드 확장이 함께 쓰는 버전. 여기서만 고친다(규칙: CLAUDE.md).
-    MARKETING_VERSION: "1.15.0"
-    CURRENT_PROJECT_VERSION: "24"
+    MARKETING_VERSION: "1.16.0"
+    CURRENT_PROJECT_VERSION: "25"
 packages:
   KeyboardCore:
     path: Packages/KeyboardCore
@@ -58,6 +58,8 @@ targets:
       - target: Keyboard
       - package: KeyboardCore
       - package: AIText
+      - package: Suggester
+        product: KeyOdds
   Keyboard:
     type: app-extension
     platform: iOS
@@ -88,6 +90,8 @@ targets:
       - package: KeyboardCore
       - package: LanguageDetector
       - package: Suggester
+      - package: Suggester
+        product: KeyOdds
       - package: AIText
   AIKeyboardUITests:
     type: bundle.ui-testing
@@ -126,6 +130,8 @@ targets:
       - package: KeyboardCore
       - package: LanguageDetector
       - package: Suggester
+      - package: Suggester
+        product: KeyOdds
       - package: AIText
 schemes:
   AIKeyboard:

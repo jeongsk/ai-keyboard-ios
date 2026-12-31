@@ -14,6 +14,8 @@ struct PracticeSession: Codable, Equatable, Identifiable, Sendable {
     var date: Date
     /// 두 번 눌러 쌍자음을 켰을 때의 간격(초). 껐으면 nil.
     var doubleTapWindow: Double?
+    /// 누른 점으로 키를 고른 방식의 번호(`TypingAnalysis.method`). 번호를 남기기 전 기록은 nil.
+    var method: Int?
     var sentences: [SentenceLog] = []
 }
 
@@ -69,6 +71,8 @@ struct TypingReport: Equatable, Sendable {
     static let enough = 100
     var isEarly: Bool { correct < Self.enough }
     var accuracy: Double? { typed > 0 ? Double(correct) / Double(typed) : nil }
+    /// 친 키 100개에 옆 키를 누른 횟수.
+    var neighborPerHundred: Double? { typed > 0 ? Double(mistakes[.neighbor, default: 0]) * 100 / Double(typed) : nil }
 
     /// 많은 순. 같으면 정해 둔 순서.
     var ranked: [(kind: TypingMistake, count: Int)] {
@@ -82,6 +86,13 @@ struct TypingReport: Equatable, Sendable {
 /// 친 것과 쳐야 했던 것을 맞춰 보는 계산. 화면이나 저장에 기대지 않는다.
 enum TypingAnalysis {
     static let longHold = 0.3
+    /// 지금 판정 방식: 3pt 올려 고르고 낱말 확률로 경계를 보정한다.
+    static let method = 2
+
+    /// 지금 방식의 기록과 그보다 앞선 기록. 섞어 세면 방식을 바꾼 효과가 가려진다.
+    static func split(_ sessions: [PracticeSession]) -> (current: [PracticeSession], old: [PracticeSession]) {
+        (sessions.filter { $0.method == method }, sessions.filter { $0.method != method })
+    }
 
     /// 실제로 들어간 글자 하나.
     struct Stroke: Equatable {

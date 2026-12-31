@@ -86,6 +86,14 @@ final class KeyboardViewController: UIInputViewController {
         ])
 
         keyboard.onAction = { [unowned self] in handle($0) }
+        // 주소·이메일·암호 칸과 자동 바꾸기를 끈 칸에서는 누른 키를 낱말 확률로 다시 고르지 않는다.
+        // 이모지를 찾는 동안에는 글 칸의 낱말이 치는 낱말이 아니다.
+        keyboard.wordKeys = { [weak self] in
+            guard let self, emojiQuery == nil,
+                  Self.correctsKeys(isSensitive: isSensitiveField, contentType: textDocumentProxy.textContentType ?? nil)
+            else { return nil }
+            return session.keysBeforeCaret
+        }
         keyboard.onTouchDown = { [unowned self] in
             caret.cancel()
             UIDevice.current.playInputClick()
@@ -1266,19 +1274,30 @@ final class KeyboardViewController: UIInputViewController {
         requested = nil
     }
 
-    /// 친 글을 남기면 안 되는 칸: 비밀번호, 아이디, 인증번호, 연락처, 카드. 학습과 예외 저장을 하지 않는다.
+    /// 친 글을 남기면 안 되는 칸: 비밀번호, 아이디, 인증번호, 연락처, 카드. 학습과 예외 저장을 하지 않고, 키를 낱말 확률로 다시 고르지 않는다.
     private var isSensitiveField: Bool {
         let proxy = textDocumentProxy
+        return Self.isSensitive(isPlain: isPlainField, isSecure: proxy.isSecureTextEntry == true,
+                                autocorrection: proxy.autocorrectionType ?? .default, contentType: proxy.textContentType ?? nil)
+    }
+
+    static func isSensitive(isPlain: Bool, isSecure: Bool, autocorrection: UITextAutocorrectionType,
+                            contentType: UITextContentType?) -> Bool {
         // 자동 교정을 끈 칸에는 "비밀번호 보기"로 드러난 칸과 아이디 칸이 들어간다.
-        if isPlainField || proxy.isSecureTextEntry == true || proxy.autocorrectionType == .no { return true }
-        guard let type = proxy.textContentType ?? nil else { return false }
+        if isPlain || isSecure || autocorrection == .no { return true }
+        guard let contentType else { return false }
         let sensitive: [UITextContentType] = [
             .password, .newPassword, .oneTimeCode, .username, .emailAddress, .telephoneNumber,
             .creditCardNumber, .creditCardExpiration, .creditCardExpirationMonth, .creditCardExpirationYear,
             .creditCardSecurityCode, .creditCardType, .creditCardName, .creditCardGivenName,
             .creditCardMiddleName, .creditCardFamilyName,
         ]
-        return sensitive.contains(type)
+        return sensitive.contains(contentType)
+    }
+
+    /// 누른 키를 낱말 확률로 다시 골라도 되는 칸인지. 주소를 받는 `.URL` 칸은 학습은 두고 이것만 끈다.
+    static func correctsKeys(isSensitive: Bool, contentType: UITextContentType?) -> Bool {
+        !isSensitive && contentType != .URL
     }
 
     private var allowsLearning: Bool {

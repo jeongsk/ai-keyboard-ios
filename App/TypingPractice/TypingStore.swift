@@ -12,15 +12,20 @@ struct TypingStore {
         return (try? JSONDecoder().decode([PracticeSession].self, from: data)) ?? []
     }
 
-    /// 같은 연습이면 바꿔 넣고, 최근 `limit`회만 남긴다.
+    /// 같은 연습이면 바꿔 넣고, 판정 방식마다 최근 `limit`회만 남긴다. 옛 기록이 새 기록에 밀려 사라지지 않는다.
     @discardableResult
     func save(_ session: PracticeSession) -> Bool {
         var all = sessions.filter { $0.id != session.id }
         all.append(session)
+        var counts: [Int?: Int] = [:]
+        let kept = all.reversed().filter {
+            counts[$0.method, default: 0] += 1
+            return counts[$0.method]! <= Self.limit
+        }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try exclude(directory)
-            try JSONEncoder().encode(Array(all.suffix(Self.limit))).write(to: file, options: .atomic)
+            try JSONEncoder().encode(Array(kept.reversed())).write(to: file, options: .atomic)
             // 한 번에 바꿔 쓰면 새 파일이 되므로 쓸 때마다 다시 뺀다.
             try exclude(file)
             return true
