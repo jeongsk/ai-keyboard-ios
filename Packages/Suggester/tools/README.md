@@ -48,6 +48,16 @@ english_words.txt는 https://github.com/nyttastudio/araso 커밋 5cee732의 것.
 - 기기 안 Apple 모델(Mac에서 105곳): 상위 3개 적중 3곳, 한 번에 약 0.5초라 키 입력에 쓸 수 없다.
 - 한 번만 나온 이음까지 담기: 영어 표가 24MB가 되고 0.3~1.5%p만 올랐다.
 
+## 키 경계 보정 표
+
+    python3 tools/build_keys.py     # ko.bin, en.bin에서 Sources/KeyOdds/Data/{ko,en}_keys.bin
+
+앞 네 키(낱말 시작은 ^) 뒤에 올 키의 확률을 낮은 차수부터 섞어 담는다. 낱말 끝 표시도 셈에 넣는다. 같은 입력이면 같은 파일이 나온다. 언어마다 1MB를 넘으면 드문 문맥부터 빼며, 지금 표는 모두 들어간다(ko 588KB, en 660KB). 낱말 표를 다시 만들면 이 표도 다시 만든다.
+
+채점은 앱이 쓰는 판정 함수와 표, 글자판 자리를 그대로 쓴다. 폴더에는 `split_next.py`가 만든 `next_eval_{chatbot,nsmc,wos,mrc,oasst,taskmaster}.txt`가 있어야 한다.
+
+    cd tools/measure && swift run -c release touch /tmp/sg-split
+
 ## 측정
 
 문장 ID 해시로 80%는 표, 10%는 문턱 조정(tune), 10%는 평가(eval)에 쓴다(corpus.py).

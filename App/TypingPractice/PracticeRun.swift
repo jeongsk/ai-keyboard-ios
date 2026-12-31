@@ -26,7 +26,8 @@ final class PracticeRun {
     let needsGlobe: Bool
 
     private let store = TypingStore()
-    private var record = PracticeSession(date: Date(), doubleTapWindow: SharedSettings.doubleTap ? SharedSettings.doubleTapInterval.seconds : nil)
+    private var record = PracticeSession(date: Date(), doubleTapWindow: SharedSettings.doubleTap ? SharedSettings.doubleTapInterval.seconds : nil,
+                                         method: TypingAnalysis.method)
     private var touches: [TouchRecord] = []
     private var start = 0.0
     private var field = PracticeText()
@@ -50,6 +51,8 @@ final class PracticeRun {
         keyboard.splitEnabled = SharedSettings.landscapeSplit
         // 슬라이드 입력은 키 하나하나를 재는 데 맞지 않아 쓰지 않는다.
         keyboard.onAction = { [weak self] in self?.handle($0) }
+        // 키보드 확장과 똑같이 고른다. 문맥은 연습 중에 실제로 들어간 글자다.
+        keyboard.wordKeys = { [weak self] in self?.input?.keysBeforeCaret }
         keyboard.onTouchRecord = { [weak self] in self?.add($0) }
         keyboard.onTouchDown = { [weak self] in self?.tapHaptic() }
         keyboard.onMenuFeedback = { [weak self] in self?.tapHaptic() }

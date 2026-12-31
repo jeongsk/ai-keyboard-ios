@@ -22,7 +22,14 @@ struct TypingPracticeView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
-                    results(TypingAnalysis.report(sessions))
+                    let (current, old) = TypingAnalysis.split(sessions)
+                    // 지금 방식의 기록이 아직 없으면 옛 결과를 그대로 보여 준다.
+                    if current.isEmpty {
+                        results(TypingAnalysis.report(old), title: "보정 전 최근 \(old.count)회 결과")
+                    } else {
+                        results(TypingAnalysis.report(current), title: "최근 \(current.count)회 결과",
+                                before: old.isEmpty ? nil : TypingAnalysis.report(old))
+                    }
                 }
                 if !sessions.isEmpty {
                     Button("기록 지우기", role: .destructive) { confirmsClear = true }
@@ -53,10 +60,16 @@ struct TypingPracticeView: View {
     }
 
     @ViewBuilder
-    private func results(_ report: TypingReport) -> some View {
-        card("최근 \(sessions.count)회 결과") {
+    private func results(_ report: TypingReport, title: String, before: TypingReport? = nil) -> some View {
+        card(title) {
             row("친 키", "\(report.typed)개", id: "typedCount")
             row("맞은 비율", report.accuracy.map { percent($0) } ?? "–", id: "accuracy")
+            if let before {
+                row("보정 전 맞은 비율", before.accuracy.map { percent($0) } ?? "–", id: "beforeAccuracy")
+                row("보정 전 옆 키(100타당)",
+                    before.neighborPerHundred.map { "\($0.formatted(.number.precision(.fractionLength(1))))번" } ?? "–",
+                    id: "beforeNeighbor")
+            }
             if report.isEarly {
                 Text("맞춘 키가 \(TypingReport.enough)개보다 적어 판단하기 이릅니다.")
                     .font(.footnote)

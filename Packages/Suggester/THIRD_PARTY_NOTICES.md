@@ -291,6 +291,10 @@ https://creativecommons.org/licenses/by-sa/4.0/
 https://tatoeba.org 의 기여자들. https://creativecommons.org/licenses/by/2.0/fr/
 바꾼 점: 낱말 횟수와 두세 낱말 이음의 확률만 담았다. 문장은 넣지 않았다.
 
+## 키 경계 보정 표 (Sources/KeyOdds/Data/ko_keys.bin, en_keys.bin)
+
+ko.bin·en.bin의 낱말 확률을 ‘앞 네 키 뒤에 올 키의 확률’로 바꾼 것이다(`tools/build_keys.py`). 낱말은 들어 있지 않다. 위 FrequencyWords, Tatoeba, SCOWL에서 나온 값이라 같은 조건을 따르고, **이 파생 표도 CC BY-SA 4.0이다**(저장소의 MIT가 아니다).
+
 ## 다음 낱말 표에 더 쓴 자료 (ko_next.bin, en_next.bin)
 
 바꾼 점: 모두 낱말 이음의 확률로만 바꿔 담았고 문장은 넣지 않았다. 낱말 자리에는 ko.bin·en.bin의 번호만 있다.

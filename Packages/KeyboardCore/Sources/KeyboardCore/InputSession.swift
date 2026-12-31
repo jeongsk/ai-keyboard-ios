@@ -248,6 +248,20 @@ public final class InputSession {
     private var wordKeys: String { units.map(\.keys).joined() + syllable.keys }
     private var rawKeys: String { units.map(\.raw).joined() + syllable.raw }
 
+    /// 커서 앞 지금 낱말에 실제로 들어간 글자를 친 키(소문자)로. 낱말 첫머리면 "", 알 수 없으면 nil.
+    /// 글 칸에서 읽어, 커서를 옮기거나 지우거나 자동으로 바뀐 뒤에도 맞는다. 두 번 눌러 만든 쌍자음은 키 하나다.
+    public var keysBeforeCaret: String? {
+        let actual = client.contextBefore ?? ""
+        // 친 글이 있는데 글 칸이 아무것도 주지 않으면 모르는 것이다. 줄을 바꾼 뒤에는 비워 주는 칸이 있다.
+        if actual.isEmpty { return expected.isEmpty || expected.last?.isNewline == true ? "" : nil }
+        let word = String(actual.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" }.reversed())
+        if word.isEmpty { return "" }
+        switch layout {
+        case .korean: return Dubeolsik.keys(for: word)?.lowercased()
+        case .english: return word.allSatisfy { $0.isASCII && $0.isLetter } ? word.lowercased() : nil
+        }
+    }
+
     // MARK: - 입력
 
     /// 글자 키. `key`는 QWERTY 자리의 글자(대문자는 shift).
