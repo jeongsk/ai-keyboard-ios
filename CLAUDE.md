@@ -8,3 +8,8 @@
 - 버전과 `CHANGELOG.md` 항목은 main에 병합하는 변경에 함께 넣는다.
 - 태그와 GitHub release는 요청받았을 때만 만든다.
 - 설치한 뒤에는 `xcrun devicectl device info apps`로 읽은 버전과 빌드 번호를 보고한다.
+
+## 설치 페이지
+
+- iPhone에 설치할 새 버전을 만들면 이 맥의 설치 페이지에도 올린다. 사용법은 `~/Library/Application Support/ios-install/USAGE.md`.
+- 병합된 main으로 만들고, 올릴 때 `--expect-version`, `--expect-build`, `--expect-bundle-id`를 붙인다.
